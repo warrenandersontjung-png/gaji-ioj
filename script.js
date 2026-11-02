@@ -68,7 +68,7 @@ function applyTheme(theme) {
   $('themeIconSun')?.classList.toggle('hidden', !light); $('themeIconMoon')?.classList.toggle('hidden', light);
 }
 applyTheme(document.documentElement.classList.contains('light') ? 'light' : 'dark');
-$('themeToggleBtn')?.addEventListener('click', () => { const next = document.documentElement.classList.contains('light') ? 'dark' : 'light'; try { localStorage.setItem(THEME_KEY, next); } catch (_) { } applyTheme(next); });
+$('themeToggleBtn')?.addEventListener('click', () => { const next = document.documentElement.classList.contains('light') ? 'dark' : 'light'; try { localStorage.setItem(THEME_KEY, next); } catch (_) { /* ignore */ } applyTheme(next); });
 
 document.addEventListener('input', (e) => { if (e.target instanceof HTMLInputElement && e.target.classList.contains('money-input')) e.target.value = formatMoney(e.target.value); });
 function debounce(fn, wait = 180) { let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), wait); }; }
@@ -106,7 +106,7 @@ function readFilterState() { try { const raw = sessionStorage.getItem(FILTER_STA
 function writeFilterState() {
   const p = $('tablePeriodFilter'), c = $('tableCategoryFilter'), s = $('tableSearchInput'), t = $('tableContent'), f = $('filterToolbar');
   if (!p || !c || !s || !t || !f) return;
-  try { sessionStorage.setItem(FILTER_STATE_KEY, JSON.stringify({ period: p.value, category: c.value, search: s.value, tableCollapsed: t.classList.contains('is-collapsed'), filterCollapsed: f.classList.contains('is-collapsed') })); } catch (_) { }
+  try { sessionStorage.setItem(FILTER_STATE_KEY, JSON.stringify({ period: p.value, category: c.value, search: s.value, tableCollapsed: t.classList.contains('is-collapsed'), filterCollapsed: f.classList.contains('is-collapsed') })); } catch (_) { /* ignore */ }
 }
 function applySavedFilterState() {
   const s = readFilterState(); if (!s) return;
@@ -199,7 +199,7 @@ function renderLombokDynamicInputs() {
       break;
     case 'Mekanik GPS': case 'Helper': html = f('pasangGpsUnits', 'Jumlah Pasang GPS') + f('cekGpsUnits', 'Jumlah Cek Unit GPS'); break;
     case 'Mekanik CCTV': html = f('pasangCctvUnits', 'Jumlah Pasang CCTV') + f('servisCctvUnits', 'Jumlah Servis CCTV'); break;
-    default: html = `<p class="md:col-span-2 text-xs italic text-muted">Select a Lombok worker to load their performance fields.</p>`;
+    default: html = w ? `<p class="md:col-span-2 text-xs italic text-muted">No variable metrics required for this role — standard wage components apply.</p>` : `<p class="md:col-span-2 text-xs italic text-muted">Select a Lombok worker to load their performance fields.</p>`;
   }
   $('lombokDynamicInputs').innerHTML = html;
 }
@@ -211,7 +211,7 @@ function updateWorkerOptions() {
 }
 function updateSettingsWorkerDropdown() {
   const cat = $('settingCategorySelect').value;
-  const list = cat === 'ALL' ? Object.values(state.roster).flat().sort((a, b) => a.localeCompare(b)) : (state.roster[cat] || []);
+  const list = cat === 'ALL' ? [...new Set(Object.values(state.roster).flat())].sort((a, b) => a.localeCompare(b)) : (state.roster[cat] || []);
   const sel = $('settingWorkerSelect'); sel.replaceChildren(new Option('Select Worker', '', true, true)); sel.firstElementChild.disabled = true;
   list.forEach((name) => sel.appendChild(new Option(name, name)));
 }
@@ -245,7 +245,7 @@ function resolveLoan(record, settings = {}) {
 function isKerajinanEligible(record) { 
   if (LOMBOK_NAMES.has(record.workerName)) return false; 
   if (record.workerType === 'Sales HPZ' && record.workerName === 'Richard Antonius') return false;
-  return !!record.hasKerajinanBonus; 
+  return record.hasKerajinanBonus === true || record.hasKerajinanBonus === 'true'; 
 }
 
 function calculateTotalWage(record, settings = {}) {
@@ -263,15 +263,18 @@ function calculateTotalWage(record, settings = {}) {
   const ded = potonganKasbon + kasbonKantor; 
   
   switch (record.workerType) {
-    case 'Admin GPS': 
+    case 'Admin GPS': {
       const gpsSalesBonus = (record.workerName === 'Tri Maharani') ? 0 : (m.unitCount || 0) * RATES.gpsUnit;
       return base + meal + baseInsentif + bonusKerajinan + gpsSalesBonus - ded;
-    case 'Sales HPZ': 
+    }
+    case 'Sales HPZ': {
       if (record.workerName === 'Richard Antonius') return meal + (m.sales2MonthsAgo || 0) * RATES.salesCommission - ded;
       return base + meal + baseInsentif + bonusKerajinan - ded;
-    case 'Mekanik HPZ': 
+    }
+    case 'Mekanik HPZ': {
       const instalasiBonus = (record.workerName === 'Rohmad Imam Safii') ? (m.instalasiHpzAmount || 0) * RATES.salesCommission : 0;
       return base + meal + baseInsentif + bonusKerajinan + instalasiBonus - ded;
+    }
     case 'Mekanik GPS': return base + meal + baseInsentif + bonusKerajinan + (m.pasangGpsUnits || 0) * RATES.gpsInstall + (m.cekGpsUnits || 0) * RATES.gpsCheck - ded;
     case 'Mekanik CCTV': return base + meal + baseInsentif + bonusKerajinan + (m.pasangCctvUnits || 0) * RATES.cctvInstall + (m.servisCctvUnits || 0) * RATES.cctvService - ded;
     case 'Helper': return base + meal + baseInsentif + bonusKerajinan + (m.pasangGpsUnits || 0) * RATES.gpsInstall + (m.cekGpsUnits || 0) * RATES.gpsCheck + (m.cleaningServiceAllowance ?? CLEANING_ALLOWANCE) - ded;
@@ -341,9 +344,9 @@ $('payrollForm').addEventListener('submit', async (e) => {
 
     toast(`Record for ${workerName} submitted successfully.`, 'success');
     $('payrollForm').reset(); $('recordMonth').value = month;
-    if (workerTypeSelect.dataset.locked === 'true') workerTypeSelect.value = category;
+    workerTypeSelect.value = category;
     updateWorkerOptions(); renderDynamicInputs(); $('kasbonKantorInput').value = '0';
-  } catch (err) { toast('Could not save the record. Please try again.', 'error'); } 
+  } catch (_err) { toast('Could not save the record. Please try again.', 'error'); } 
   finally { submitBtn.disabled = false; }
 });
 
@@ -408,7 +411,7 @@ $('lombokForm').addEventListener('submit', async (e) => {
     toast(`Lombok record for ${workerName} submitted successfully.`, 'success');
     $('lombokForm').reset(); $('lombokRecordMonth').value = month; $('lombokKasbonKantorInput').value = '0';
     $('lombokCategoryDisplay').textContent = '—'; $('lombokDynamicInputs').innerHTML = `<p class="md:col-span-2 text-xs italic text-muted">Select a Lombok worker to load their performance fields.</p>`;
-  } catch (err) { toast('Could not save the record. Please try again.', 'error'); } 
+  } catch (_err) { toast('Could not save the record. Please try again.', 'error'); } 
   finally { submitBtn.disabled = false; }
 });
 
@@ -422,7 +425,7 @@ $('gajiPokokForm').addEventListener('submit', async (e) => {
     kasbonKantor: parseMoney($('settingKasbonKantor').value), updatedAt: serverTimestamp()
   };
   try { await setDoc(doc(db, 'default_wages', workerName), payload); toast(`Wage & loan configuration saved for ${workerName}.`, 'success'); e.target.reset(); $('settingSisaKasbonDisplay').textContent = 'Rp 0'; updateSettingsWorkerDropdown(); }
-  catch (err) { toast('Failed to save configuration.', 'error'); }
+  catch (_err) { toast('Failed to save configuration.', 'error'); }
 });
 
 /* ==========================================================================
@@ -431,17 +434,22 @@ $('gajiPokokForm').addEventListener('submit', async (e) => {
 onSnapshot(collection(db, 'worker_roster'), (snap) => {
   const merged = structuredClone(DEFAULT_ROSTER);
   snap.forEach((d) => { const { category, workers } = d.data(); if (category && Array.isArray(workers) && workers.length > 0) merged[category] = workers; });
-  state.roster = merged; try { localStorage.setItem('payrollRoster', JSON.stringify(merged)); } catch (_) {}
+  state.roster = merged; try { localStorage.setItem('payrollRoster', JSON.stringify(merged)); } catch (_) { /* ignore */ }
   updateWorkerOptions(); updateSettingsWorkerDropdown(); renderRosterList();
-}, (err) => {});
+}, (_err) => { /* ignore */ });
 
 onSnapshot(collection(db, 'default_wages'), (snap) => {
   const map = {};
-  snap.forEach((d) => { const x = d.data(); map[x.workerName] = { defaultGajiPokok: x.defaultGajiPokok || 0, insentif: x.insentif || 0, uangMakan: x.uangMakan || 0, kasbonLama: x.kasbonLama || 0, potonganKasbon: x.potonganKasbon || 0, kasbonKantor: x.kasbonKantor || 0 }; });
+  snap.forEach((d) => {
+    const x = d.data();
+    const name = x.workerName || d.id;
+    map[name] = { defaultGajiPokok: x.defaultGajiPokok || 0, insentif: x.insentif || 0, uangMakan: x.uangMakan || 0, kasbonLama: x.kasbonLama || 0, potonganKasbon: x.potonganKasbon || 0, kasbonKantor: x.kasbonKantor || 0 };
+  });
   state.wages = map;
   
-  if ($('lombokWorker').value && map[$('lombokWorker').value]) {
-      const cfg = map[$('lombokWorker').value];
+  const selectedLombok = $('lombokWorker')?.value;
+  if (selectedLombok && map[selectedLombok]) {
+      const cfg = map[selectedLombok];
       $('lombokUangMakanInput').value = formatMoney(cfg.uangMakan || 0);
       $('lombokInsentifInput').value = formatMoney(cfg.insentif || 0);
       $('lombokKasbonLamaInput').value = formatMoney(cfg.kasbonLama || 0);
@@ -449,14 +457,14 @@ onSnapshot(collection(db, 'default_wages'), (snap) => {
       $('lombokKasbonKantorInput').value = '0';
   }
   scheduleRender();
-}, (err) => {});
+}, (_err) => { /* ignore */ });
 
 onSnapshot(query(collection(db, 'payroll_records'), orderBy('timestamp', 'desc')), (snap) => {
   state.records = snap.docs.map((d) => {
     const data = d.data(); const date = data.timestamp?.toDate ? data.timestamp.toDate() : new Date();
     return { id: d.id, ...data, dateISO: date.toISOString(), formattedDateTime: date.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) };
   }); scheduleRender();
-}, (err) => {});
+}, (_err) => { /* ignore */ });
 
 /* ==========================================================================
    Table rendering
@@ -464,8 +472,22 @@ onSnapshot(query(collection(db, 'payroll_records'), orderBy('timestamp', 'desc')
 let renderScheduled = false;
 function scheduleRender() { if (renderScheduled) return; renderScheduled = true; requestAnimationFrame(() => { renderScheduled = false; renderPayrollTable(); }); }
 
-const monthLabel = (ym) => ym ? new Date(`${ym}-01`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'Uncategorised';
-const monthShort = (ym) => ym ? new Date(`${ym}-01`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '—';
+function parseYm(ym) {
+  if (!ym) return null;
+  const parts = String(ym).split('-');
+  if (parts.length < 2) return null;
+  const y = Number(parts[0]), m = Number(parts[1]);
+  if (isNaN(y) || isNaN(m)) return null;
+  return new Date(y, m - 1, 1);
+}
+const monthLabel = (ym) => {
+  const d = parseYm(ym);
+  return d ? d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'Uncategorised';
+};
+const monthShort = (ym) => {
+  const d = parseYm(ym);
+  return d ? d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '—';
+};
 
 function renderPayrollTable() {
   const cat = $('tableCategoryFilter').value, search = $('tableSearchInput').value.trim().toLowerCase(), period = $('tablePeriodFilter').value;
@@ -535,8 +557,8 @@ $('payrollTableBody').addEventListener('click', (e) => {
 
 function openPayslip(record) {
   const settings = state.wages[record.workerName] || {}; const loan = resolveLoan(record, settings);
-  const payload = { ...record, ...settings, ...loan, isLombok: LOMBOK_NAMES.has(record.workerName), totalWage: calculateTotalWage(record, settings) };
-  writeFilterState(); try { localStorage.setItem('selectedWorker', JSON.stringify(payload)); } catch (err) { toast('Storage error — could not open the payslip.', 'error'); return; }
+  const payload = { ...settings, ...record, ...loan, isLombok: LOMBOK_NAMES.has(record.workerName), totalWage: calculateTotalWage(record, settings) };
+  writeFilterState(); try { localStorage.setItem('selectedWorker', JSON.stringify(payload)); } catch (_err) { toast('Storage error — could not open the payslip.', 'error'); return; }
   window.location.href = 'worker-detail.html';
 }
 
@@ -555,7 +577,7 @@ async function deletePayrollRecord(recordId, workerName, periodFormatted) {
       }, { merge: true });
     }
     toast(`Record for ${workerName} deleted.`, 'success'); 
-  } catch (err) { toast('Failed to delete the record.', 'error'); }
+  } catch (_err) { toast('Failed to delete the record.', 'error'); }
 }
 function persistAndRender() { writeFilterState(); renderPayrollTable(); }
 const persistAndRenderDebounced = debounce(persistAndRender, 180);
@@ -587,7 +609,7 @@ on($('rosterCategoryFilter'), 'change', renderRosterList);
 $('rosterListContainer')?.addEventListener('click', (e) => { const btn = e.target.closest('.remove-worker-btn'); if (btn) removeWorkerFromRoster(btn.dataset.cat, btn.dataset.name); });
 
 async function persistRosterCategory(cat) {
-  try { await setDoc(doc(db, 'worker_roster', cat), { category: cat, workers: state.roster[cat] || [] }); try { localStorage.setItem('payrollRoster', JSON.stringify(state.roster)); } catch (_) {} updateWorkerOptions(); updateSettingsWorkerDropdown(); renderRosterList(); } catch (err) { toast('Could not update the roster.', 'error'); }
+  try { await setDoc(doc(db, 'worker_roster', cat), { category: cat, workers: state.roster[cat] || [] }); try { localStorage.setItem('payrollRoster', JSON.stringify(state.roster)); } catch (_) { /* ignore */ } updateWorkerOptions(); updateSettingsWorkerDropdown(); renderRosterList(); } catch (_err) { toast('Could not update the roster.', 'error'); }
 }
 $('addWorkerForm').addEventListener('submit', async (e) => {
   e.preventDefault(); const cat = $('newWorkerCategory').value, name = $('newWorkerName').value.trim(); if (!cat || !name) return;
@@ -607,7 +629,7 @@ async function removeWorkerFromRoster(cat, name) {
   const preType = params.get('type');
   if (preType && CATEGORIES.includes(preType)) { workerTypeSelect.value = preType; workerTypeSelect.disabled = true; workerTypeSelect.dataset.locked = 'true'; }
   updateWorkerOptions(); updateSettingsWorkerDropdown(); renderDynamicInputs(); populateLombokWorkerDropdown(); renderLombokDynamicInputs();
-  try { const cached = JSON.parse(localStorage.getItem('payrollRoster')); if (cached && typeof cached === 'object') { state.roster = { ...structuredClone(DEFAULT_ROSTER), ...cached }; updateWorkerOptions(); updateSettingsWorkerDropdown(); } } catch (_) {}
+  try { const cached = JSON.parse(localStorage.getItem('payrollRoster')); if (cached && typeof cached === 'object') { state.roster = { ...structuredClone(DEFAULT_ROSTER), ...cached }; updateWorkerOptions(); updateSettingsWorkerDropdown(); } } catch (_) { /* ignore */ }
   
   workerSelect.addEventListener('change', () => { 
     $('kasbonKantorInput').value = '0'; 

@@ -91,7 +91,7 @@
   </style>
 
   <script>
-    (function () { try { if (localStorage.getItem('payrollTheme') === 'light') document.documentElement.classList.add('light'); } catch (_) { } })();
+    (function () { try { if (localStorage.getItem('payrollTheme') === 'light') document.documentElement.classList.add('light'); } catch (_) { /* ignore */ } })();
   </script>
   <!-- Switched from html2pdf to html2canvas directly -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
@@ -257,13 +257,13 @@
       $('themeIconSun')?.classList.toggle('hidden', !light); $('themeIconMoon')?.classList.toggle('hidden', light);
     }
     applyTheme(document.documentElement.classList.contains('light') ? 'light' : 'dark');
-    $('themeToggleBtn').addEventListener('click', () => { const next = document.documentElement.classList.contains('light') ? 'dark' : 'light'; try { localStorage.setItem(THEME_KEY, next); } catch (_) {} applyTheme(next); });
+    $('themeToggleBtn').addEventListener('click', () => { const next = document.documentElement.classList.contains('light') ? 'dark' : 'light'; try { localStorage.setItem(THEME_KEY, next); } catch (_) { /* ignore */ } applyTheme(next); });
 
     document.addEventListener('input', (e) => { if (e.target instanceof HTMLInputElement && e.target.classList.contains('money-input')) e.target.value = formatMoney(e.target.value); });
     (function fillCategorySelects() { const sel = $('editWorkerCategory'); if (!sel) return; sel.replaceChildren(); CATEGORIES.forEach((c) => sel.appendChild(new Option(c, c))); })();
 
     let data = null;
-    try { data = JSON.parse(localStorage.getItem('selectedWorker')); } catch (err) {}
+    try { data = JSON.parse(localStorage.getItem('selectedWorker')); } catch (_err) { /* ignore */ }
     const activeUser = sessionStorage.getItem('activePayrollUser');
     const returnBtn  = $('returnBtn'), editBtn = $('editRecordBtn');
 
@@ -272,6 +272,15 @@
       else if (data?.workerType && activeUser) returnBtn.href = `payroll.html?type=${encodeURIComponent(data.workerType)}&user=${encodeURIComponent(activeUser)}`;
     }
     if (activeUser === 'Thusen') editBtn.classList.remove('hidden');
+
+    function parseYm(ym) {
+      if (!ym) return null;
+      const parts = String(ym).split('-');
+      if (parts.length < 2) return null;
+      const y = Number(parts[0]), m = Number(parts[1]);
+      if (isNaN(y) || isNaN(m)) return null;
+      return new Date(y, m - 1, 1);
+    }
 
     function resolveLoan(rec) {
       const kasbonLama = Math.max(0, Number(rec.kasbonLama) || 0); const rawDeduct = Math.max(0, Number(rec.potonganKasbon) || 0);
@@ -282,7 +291,7 @@
     function isKerajinanEligible(rec) { 
       if (isLombok(rec)) return false; 
       if (rec.workerType === 'Sales HPZ' && rec.workerName === 'Richard Antonius') return false;
-      return !!rec.hasKerajinanBonus; 
+      return rec.hasKerajinanBonus === true || rec.hasKerajinanBonus === 'true'; 
     }
 
     function calculateTHP(rec, opts) {
@@ -290,15 +299,18 @@
       const bonusKerajinan = kerajinanEligible ? BONUS_KERAJINAN : 0; const deductions = (potonganKasbon || 0) + (kasbonKantor || 0); const m = metrics || {};
       
       switch (rec.workerType) {
-        case 'Admin GPS': 
+        case 'Admin GPS': {
           const gpsBonus = (rec.workerName === 'Tri Maharani') ? 0 : (m.unitCount || 0) * RATES.gpsUnit;
           return gajiPokok + uangMakan + insentif + bonusKerajinan + gpsBonus - deductions;
-        case 'Sales HPZ': 
+        }
+        case 'Sales HPZ': {
           if (rec.workerName === 'Richard Antonius') return uangMakan + (m.sales2MonthsAgo || 0) * RATES.salesCommission - deductions;
           return gajiPokok + uangMakan + insentif + bonusKerajinan - deductions;
-        case 'Mekanik HPZ': 
+        }
+        case 'Mekanik HPZ': {
           const insBonus = (rec.workerName === 'Rohmad Imam Safii') ? (m.instalasiHpzAmount || 0) * RATES.salesCommission : 0;
           return gajiPokok + uangMakan + insentif + bonusKerajinan + insBonus - deductions;
+        }
         case 'Mekanik GPS': return gajiPokok + uangMakan + insentif + bonusKerajinan + (m.pasangGpsUnits || 0) * RATES.gpsInstall + (m.cekGpsUnits || 0) * RATES.gpsCheck - deductions;
         case 'Mekanik CCTV': return gajiPokok + uangMakan + insentif + bonusKerajinan + (m.pasangCctvUnits || 0) * RATES.cctvInstall + (m.servisCctvUnits || 0) * RATES.cctvService - deductions;
         case 'Helper': return gajiPokok + uangMakan + insentif + bonusKerajinan + (m.pasangGpsUnits || 0) * RATES.gpsInstall + (m.cekGpsUnits || 0) * RATES.gpsCheck + (m.cleaningServiceAllowance ?? CLEANING_ALLOWANCE) - deductions;
@@ -312,7 +324,8 @@
       const isCommissionSales = record.workerType === 'Sales HPZ' && record.workerName === 'Richard Antonius';
       
       $('workerNameDisplay').textContent = record.workerName || 'Employee'; $('workerTypeDisplay').textContent = `Category: ${record.workerType || 'Standard'}`;
-      $('periodDisplay').textContent = record.recordMonth ? new Date(`${record.recordMonth}-01`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'N/A';
+      const periodDate = parseYm(record.recordMonth);
+      $('periodDisplay').textContent = periodDate ? periodDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'N/A';
       
       $('gajiPokokRow').classList.toggle('hidden', isCommissionSales); 
       $('gajiPokokRow').classList.toggle('flex', !isCommissionSales);
@@ -365,28 +378,31 @@
               metricsBox.classList.add('hidden'); varRow.classList.add('hidden'); varRow.classList.remove('flex');
           }
           break;
-        case 'Mekanik GPS': 
+        case 'Mekanik GPS': {
           const gpsP = (m.pasangGpsUnits || 0) * RATES.gpsInstall; const gpsC = (m.cekGpsUnits || 0) * RATES.gpsCheck;
           $('metricsText').textContent = `Pasang GPS: ${m.pasangGpsUnits || 0} · Cek GPS: ${m.cekGpsUnits || 0}`; 
           varRow.classList.add('hidden'); varRow.classList.remove('flex');
-          bPasangRow.classList.replace('hidden', 'flex'); $('bonusPasangLabel').textContent = `Bonus Pasang GPS (${m.pasangGpsUnits || 0} units)`; $('bonusPasangDisplay').textContent = `+${rupiah(gpsP)}`;
-          bServisRow.classList.replace('hidden', 'flex'); $('bonusServisLabel').textContent = `Bonus Cek GPS (${m.cekGpsUnits || 0} units)`; $('bonusServisDisplay').textContent = `+${rupiah(gpsC)}`;
+          bPasangRow.classList.remove('hidden'); bPasangRow.classList.add('flex'); $('bonusPasangLabel').textContent = `Bonus Pasang GPS (${m.pasangGpsUnits || 0} units)`; $('bonusPasangDisplay').textContent = `+${rupiah(gpsP)}`;
+          bServisRow.classList.remove('hidden'); bServisRow.classList.add('flex'); $('bonusServisLabel').textContent = `Bonus Cek GPS (${m.cekGpsUnits || 0} units)`; $('bonusServisDisplay').textContent = `+${rupiah(gpsC)}`;
           break;
-        case 'Mekanik CCTV': 
+        }
+        case 'Mekanik CCTV': {
           const cctvP = (m.pasangCctvUnits || 0) * RATES.cctvInstall; const cctvS = (m.servisCctvUnits || 0) * RATES.cctvService;
           $('metricsText').textContent = `Pasang CCTV: ${m.pasangCctvUnits || 0} · Servis CCTV: ${m.servisCctvUnits || 0}`; 
           varRow.classList.add('hidden'); varRow.classList.remove('flex');
-          bPasangRow.classList.replace('hidden', 'flex'); $('bonusPasangLabel').textContent = `Bonus Pasang CCTV (${m.pasangCctvUnits || 0} units)`; $('bonusPasangDisplay').textContent = `+${rupiah(cctvP)}`;
-          bServisRow.classList.replace('hidden', 'flex'); $('bonusServisLabel').textContent = `Bonus Servis CCTV (${m.servisCctvUnits || 0} units)`; $('bonusServisDisplay').textContent = `+${rupiah(cctvS)}`;
+          bPasangRow.classList.remove('hidden'); bPasangRow.classList.add('flex'); $('bonusPasangLabel').textContent = `Bonus Pasang CCTV (${m.pasangCctvUnits || 0} units)`; $('bonusPasangDisplay').textContent = `+${rupiah(cctvP)}`;
+          bServisRow.classList.remove('hidden'); bServisRow.classList.add('flex'); $('bonusServisLabel').textContent = `Bonus Servis CCTV (${m.servisCctvUnits || 0} units)`; $('bonusServisDisplay').textContent = `+${rupiah(cctvS)}`;
           break;
-        case 'Helper': 
+        }
+        case 'Helper': {
           const hP = (m.pasangGpsUnits || 0) * RATES.gpsInstall; const hC = (m.cekGpsUnits || 0) * RATES.gpsCheck;
           $('metricsText').textContent = `Pasang GPS: ${m.pasangGpsUnits || 0} · Cek GPS: ${m.cekGpsUnits || 0}`; 
           varRow.classList.add('hidden'); varRow.classList.remove('flex');
-          bPasangRow.classList.replace('hidden', 'flex'); $('bonusPasangLabel').textContent = `Bonus Pasang GPS (${m.pasangGpsUnits || 0} units)`; $('bonusPasangDisplay').textContent = `+${rupiah(hP)}`;
-          bServisRow.classList.replace('hidden', 'flex'); $('bonusServisLabel').textContent = `Bonus Cek GPS (${m.cekGpsUnits || 0} units)`; $('bonusServisDisplay').textContent = `+${rupiah(hC)}`;
+          bPasangRow.classList.remove('hidden'); bPasangRow.classList.add('flex'); $('bonusPasangLabel').textContent = `Bonus Pasang GPS (${m.pasangGpsUnits || 0} units)`; $('bonusPasangDisplay').textContent = `+${rupiah(hP)}`;
+          bServisRow.classList.remove('hidden'); bServisRow.classList.add('flex'); $('bonusServisLabel').textContent = `Bonus Cek GPS (${m.cekGpsUnits || 0} units)`; $('bonusServisDisplay').textContent = `+${rupiah(hC)}`;
           cleaningRow.classList.remove('hidden'); cleaningRow.classList.add('flex'); 
           break;
+        }
         default: metricsBox.classList.add('hidden'); varRow.classList.add('hidden'); varRow.classList.remove('flex');
       }
       if (!varRow.classList.contains('hidden')) $('variableBonusDisplay').textContent = variableAmt > 0 ? `+${rupiah(variableAmt)}` : 'Rp 0';
@@ -413,7 +429,8 @@
       
       $('pdfWorkerName').textContent = record.workerName || '—';
       $('pdfWorkerCategory').textContent = record.workerType || '—';
-      $('pdfPeriod').textContent = record.recordMonth ? new Date(`${record.recordMonth}-01`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '—';
+      const pdfPeriodDate = parseYm(record.recordMonth);
+      $('pdfPeriod').textContent = pdfPeriodDate ? pdfPeriodDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '—';
       
       $('pdfKerajinanStatus').textContent = isCommissionSales ? 'N/A (commission based)' : (lombok ? 'N/A (Lombok — no punctuality bonus)' : (isKerajinanEligible(record) ? `Eligible (+${rupiah(BONUS_KERAJINAN)})` : 'Ineligible'));
       const issue = record.timestamp?.toDate ? record.timestamp.toDate() : (record.dateISO ? new Date(record.dateISO) : new Date());
@@ -438,20 +455,23 @@
         case 'Mekanik HPZ': 
           if (record.workerName === 'Rohmad Imam Safii') earnings.push([`Komisi Instalasi 1% (${rupiah(m.instalasiHpzAmount || 0)})`, Math.round((m.instalasiHpzAmount || 0) * RATES.salesCommission)]); 
           break;
-        case 'Mekanik GPS': 
+        case 'Mekanik GPS': {
           const mgP = (m.pasangGpsUnits || 0) * RATES.gpsInstall; const mgC = (m.cekGpsUnits || 0) * RATES.gpsCheck;
           earnings.push([`Bonus Pasang GPS (${m.pasangGpsUnits || 0} × ${rupiah(RATES.gpsInstall)})`, mgP], [`Bonus Cek GPS (${m.cekGpsUnits || 0} × ${rupiah(RATES.gpsCheck)})`, mgC]);
           break;
-        case 'Mekanik CCTV': 
+        }
+        case 'Mekanik CCTV': {
           const mcP = (m.pasangCctvUnits || 0) * RATES.cctvInstall; const mcC = (m.servisCctvUnits || 0) * RATES.cctvService;
           earnings.push([`Bonus Pasang CCTV (${m.pasangCctvUnits || 0} × ${rupiah(RATES.cctvInstall)})`, mcP], [`Bonus Servis CCTV (${m.servisCctvUnits || 0} × ${rupiah(RATES.cctvService)})`, mcC]); 
           break;
-        case 'Helper': 
+        }
+        case 'Helper': {
           const hP = (m.pasangGpsUnits || 0) * RATES.gpsInstall; const hC = (m.cekGpsUnits || 0) * RATES.gpsCheck;
           earnings.push([`Bonus Pasang GPS (${m.pasangGpsUnits || 0} × ${rupiah(RATES.gpsInstall)})`, hP], [`Bonus Cek GPS (${m.cekGpsUnits || 0} × ${rupiah(RATES.gpsCheck)})`, hC], ['Cleaning Service Allowance', Number(m.cleaningServiceAllowance ?? CLEANING_ALLOWANCE)]); 
           break;
+        }
       }
-      const totalEarnings = earnings.reduce((s, [, v]) => s + (Number(String(v).replace(/<[^>]*>?/gm, '')) || 0), 0);
+      const totalEarnings = earnings.reduce((s, [, v]) => s + (Number(v) || 0), 0);
       const eBody = $('pdfEarningsBody'); eBody.replaceChildren();
       earnings.forEach(([label, val]) => { 
           const tr = document.createElement('tr'); 
@@ -523,7 +543,7 @@
         document.body.removeChild(link);
         
         toast('Payslip Image downloaded.', 'success');
-      } catch (err) { toast('Could not build the image.', 'error'); } 
+      } catch (_err) { toast('Could not build the image.', 'error'); } 
       finally { 
         pdfStage.classList.remove('is-open'); 
         pdfStatus.classList.remove('is-open'); 
@@ -533,23 +553,51 @@
       }
     });
 
-    const editModal = $('editModal'), editForm = $('editForm'), editMetrics = $('editDynamicMetrics'), kerajinanWrap = $('editKerajinanWrap');
+    const editModal = $('editModal'), editForm = $('editForm'), kerajinanWrap = $('editKerajinanWrap');
     function openModal() { editModal.classList.remove('hidden'); editModal.classList.add('flex'); }
     function closeModal() { editModal.classList.add('hidden'); editModal.classList.remove('flex'); }
     $('closeEditModalBtn').addEventListener('click', closeModal); $('cancelEditBtn').addEventListener('click', closeModal);
     editModal.addEventListener('click', (e) => { if (e.target === editModal) closeModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !editModal.classList.contains('hidden')) closeModal(); });
 
-    async function readRosterCategory(cat) { try { const snap = await getDoc(doc(db, 'worker_roster', cat)); if (snap.exists() && Array.isArray(snap.data().workers)) return snap.data().workers.slice(); } catch (err) {} return (DEFAULT_ROSTER_FALLBACK[cat] || []).slice(); }
+    async function readRosterCategory(cat) { try { const snap = await getDoc(doc(db, 'worker_roster', cat)); if (snap.exists() && Array.isArray(snap.data().workers)) return snap.data().workers.slice(); } catch (_err) { /* ignore */ } return (DEFAULT_ROSTER_FALLBACK[cat] || []).slice(); }
     async function migrateRosterIdentity(oldName, oldCat, newName, newCat) {
       if (oldName === newName && oldCat === newCat) return;
       try {
-        if (oldCat === newCat) { const list = await readRosterCategory(oldCat); const unique = [...new Set(list.map((w) => (w === oldName ? newName : w)))].sort((a, b) => a.localeCompare(b)); await setDoc(doc(db, 'worker_roster', oldCat), { category: oldCat, workers: unique }); return; }
-        const oldList = await readRosterCategory(oldCat); await setDoc(doc(db, 'worker_roster', oldCat), { category: oldCat, workers: oldList.filter((w) => w !== oldName) });
-        const newList = await readRosterCategory(newCat); await setDoc(doc(db, 'worker_roster', newCat), { category: newCat, workers: [...new Set([...newList, newName])].sort((a, b) => a.localeCompare(b)) });
-      } catch (err) { toast('Warning: worker roster could not be updated.', 'error', 5000); }
+        if (oldCat === newCat) {
+          const list = await readRosterCategory(oldCat);
+          const unique = [...new Set(list.map((w) => (w === oldName ? newName : w)))].sort((a, b) => a.localeCompare(b));
+          await setDoc(doc(db, 'worker_roster', oldCat), { category: oldCat, workers: unique });
+        } else {
+          const oldList = await readRosterCategory(oldCat);
+          await setDoc(doc(db, 'worker_roster', oldCat), { category: oldCat, workers: oldList.filter((w) => w !== oldName) });
+          const newList = await readRosterCategory(newCat);
+          await setDoc(doc(db, 'worker_roster', newCat), { category: newCat, workers: [...new Set([...newList, newName])].sort((a, b) => a.localeCompare(b)) });
+        }
+        try {
+          const cached = JSON.parse(localStorage.getItem('payrollRoster')) || structuredClone(DEFAULT_ROSTER_FALLBACK);
+          if (oldCat === newCat) {
+            if (cached[oldCat]) cached[oldCat] = [...new Set(cached[oldCat].map((w) => (w === oldName ? newName : w)))].sort((a, b) => a.localeCompare(b));
+          } else {
+            if (cached[oldCat]) cached[oldCat] = cached[oldCat].filter((w) => w !== oldName);
+            if (!cached[newCat]) cached[newCat] = [];
+            cached[newCat] = [...new Set([...cached[newCat], newName])].sort((a, b) => a.localeCompare(b));
+          }
+          localStorage.setItem('payrollRoster', JSON.stringify(cached));
+        } catch (_) { /* ignore */ }
+      } catch (_err) { toast('Warning: worker roster could not be updated.', 'error', 5000); }
     }
-    async function deleteStaleWageDoc(oldName, newName) { if (oldName === newName) return; try { await deleteDoc(doc(db, 'default_wages', oldName)); } catch (err) {} }
+    async function deleteStaleWageDoc(oldName, newName) {
+      if (oldName === newName) return;
+      try {
+        let stillInRoster = false;
+        for (const cat of CATEGORIES) {
+          const list = await readRosterCategory(cat);
+          if (list.includes(oldName)) { stillInRoster = true; break; }
+        }
+        if (!stillInRoster) await deleteDoc(doc(db, 'default_wages', oldName));
+      } catch (_err) { /* ignore */ }
+    }
 
     const DEFAULT_ROSTER_FALLBACK = { "Admin GPS": ["Mei Dhea Cahya Ardika", "Tri Maharani"], "Finance HPZ": ["Wahyuningsih"], "Finance VNS": ["Christy Martika"], "Admin HPZ": ["Ni Luh Ayu Atmi Kamaratih", "Widya Nurliza", "Ni Luh Febriyanti", "Aldina Verbiana", "Afrilia Indriyani", "Ni Kadek Dwina Suryani Dewi"], "Team comm": ["Tio Atrik Herdiansyah"], "Sales HPZ": ["Richard Antonius", "Iwan Pratama"], "Gudang": ["Pande Gede Ngurah Dana", "Ashera Devi Swarna Vista", "Nadia Ayu Riskiyah Putri", "Ganna Sine Kustury Vegat"], "Driver": ["Hersi Arnantyo", "Wiraganda Pattiwaellapia"], "Mekanik HPZ": ["Rohmad Imam Safii", "Ahmad Ardy Firmansyah", "Candra Bayu Pratama", "Munhamir Amin Almadkur", "Efendi Zulsilhamdi"], "Mekanik GPS": ["Heri Hermansah", "Hauzi Alwi"], "Mekanik CCTV": ["Jackson M Bessie", "Stefanus Rofinus R C"], "Helper": ["Yoyok Ujianto"] };
 
@@ -558,26 +606,26 @@
       try {
         const recordSnap = data.id ? await getDoc(doc(db, 'payroll_records', data.id)) : null;
         if (recordSnap?.exists()) { data = { ...data, ...recordSnap.data(), id: data.id }; localStorage.setItem('selectedWorker', JSON.stringify(data)); }
-      } catch (err) {} finally { editBtn.disabled = false; }
+      } catch (_err) { /* ignore */ } finally { editBtn.disabled = false; }
       populateEditForm(data); openModal();
     });
 
     function renderEditMetrics(category, workerName, m = {}) {
       let html = ''; const wrap = (label, inner) => `<div><label class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-warn">${label}</label>${inner}</div>`;
       const numberInput = (id, value) => `<input type="number" id="${id}" value="${value}" min="0" class="field font-mono" />`;
-      const moneyInput = (id, value) => `<input type="text" id="${id}" value="${value !== undefined ? formatMoney(value) : ''}" inputmode="numeric" class="field money-input font-mono" placeholder="Blank = Default" />`;
+      const moneyInput = (id, value, placeholder = 'Blank = Default') => `<input type="text" id="${id}" value="${value !== undefined && value !== null ? formatMoney(value) : ''}" inputmode="numeric" class="field money-input font-mono" placeholder="${placeholder}" />`;
       switch (category) {
         case 'Admin GPS': 
-          if (workerName === 'Tri Maharani') html = wrap('Insentif Khusus Tri Maharani (IDR)', moneyInput('editInsentifOverride', m.insentifOverride));
+          if (workerName === 'Tri Maharani') html = wrap('Insentif Khusus Tri Maharani (IDR)', moneyInput('editInsentifOverride', m.insentifOverride, 'Leave blank for base wage'));
           else html = wrap('GPS Units Sold', numberInput('editUnitCount', m.unitCount || 0)); 
           break;
         case 'Sales HPZ': 
           if (workerName === 'Richard Antonius') {
-              html = wrap('Total Penjualan 2 Bulan Lalu (IDR)', moneyInput('editSales2MonthsAgo', m.sales2MonthsAgo));
+              html = wrap('Total Penjualan 2 Bulan Lalu (IDR)', moneyInput('editSales2MonthsAgo', m.sales2MonthsAgo, 'Optional...'));
           }
           break;
         case 'Mekanik HPZ': 
-          if (workerName === 'Rohmad Imam Safii') html = wrap('Monthly Installation Sales (IDR)', moneyInput('editInstalasiHpzAmount', m.instalasiHpzAmount)); 
+          if (workerName === 'Rohmad Imam Safii') html = wrap('Monthly Installation Sales (IDR)', moneyInput('editInstalasiHpzAmount', m.instalasiHpzAmount, 'Optional...')); 
           break;
         case 'Mekanik GPS': case 'Helper': html = `<div class="grid grid-cols-2 gap-4">${wrap('Pasang GPS', numberInput('editPasangGpsUnits', m.pasangGpsUnits || 0))}${wrap('Cek GPS', numberInput('editCekGpsUnits', m.cekGpsUnits || 0))}</div>`; break;
         case 'Mekanik CCTV': html = `<div class="grid grid-cols-2 gap-4">${wrap('Pasang CCTV', numberInput('editPasangCctvUnits', m.pasangCctvUnits || 0))}${wrap('Servis CCTV', numberInput('editServisCctvUnits', m.servisCctvUnits || 0))}</div>`; break;
@@ -585,26 +633,14 @@
     }
     
     $('editWorkerCategory').addEventListener('change', (e) => { 
-        renderEditMetrics(e.target.value, $('editWorkerName').value.trim(), {}); 
+        renderEditMetrics(e.target.value, $('editWorkerName').value.trim(), data?.metrics || {}); 
         const isComm = e.target.value === 'Sales HPZ' && $('editWorkerName').value.trim() === 'Richard Antonius';
-        kerajinanWrap.classList.toggle('hidden', data.isLombok || isComm); 
+        kerajinanWrap.classList.toggle('hidden', data?.isLombok || isComm); 
     });
     $('editWorkerName').addEventListener('input', (e) => {
-        renderEditMetrics($('editWorkerCategory').value, e.target.value.trim(), {});
+        renderEditMetrics($('editWorkerCategory').value, e.target.value.trim(), data?.metrics || {});
         const isComm = $('editWorkerCategory').value === 'Sales HPZ' && e.target.value.trim() === 'Richard Antonius';
-        kerajinanWrap.classList.toggle('hidden', data.isLombok || isComm); 
-    });
-
-    $('payrollTableBody')?.addEventListener('click', (e) => {
-      const deleteBtn = e.target.closest('.delete-btn');
-      if (deleteBtn) { e.stopPropagation(); deletePayrollRecord(deleteBtn.dataset.id, deleteBtn.dataset.name, deleteBtn.dataset.period); return; }
-      
-      const viewBtn = e.target.closest('.view-btn');
-      if (viewBtn) { 
-        e.stopPropagation(); 
-        const record = state.records.find((r) => r.id === viewBtn.dataset.id); 
-        if (record) openPayslip(record); 
-      }
+        kerajinanWrap.classList.toggle('hidden', data?.isLombok || isComm); 
     });
 
     function populateEditForm(record) {
@@ -612,7 +648,7 @@
       $('editGajiPokok').value = formatMoney(record.defaultGajiPokok || 0); $('editUangMakan').value = formatMoney(record.uangMakan || 0);
       $('editInsentif').value = formatMoney(record.insentif || 0); $('editPotonganKasbon').value = formatMoney(record.potonganKasbon || 0);
       $('editKasbonKantor').value = formatMoney(record.kasbonKantor || 0); $('editKasbonLama').value = formatMoney(record.kasbonLama || 0);
-      $('editKerajinanBonus').value = record.hasKerajinanBonus ? 'true' : 'false';
+      $('editKerajinanBonus').value = (record.hasKerajinanBonus === true || record.hasKerajinanBonus === 'true') ? 'true' : 'false';
       
       const isComm = record.workerType === 'Sales HPZ' && record.workerName === 'Richard Antonius';
       kerajinanWrap.classList.toggle('hidden', isLombok(record) || isComm); 
@@ -632,39 +668,37 @@
       const newKerajinan = (lombokTarget || isCommissionSales) ? false : ($('editKerajinanBonus').value === 'true');
       
       const newPotongan = newKasbonLama > 0 ? Math.min(rawPotongan, newKasbonLama) : 0;
-      const newMetrics = { ...(data.metrics || {}) };
+      const newMetrics = {};
       
       switch (newWorkerCategory) {
         case 'Admin GPS': 
           if (newWorkerName === 'Tri Maharani') {
             const overrideVal = $('editInsentifOverride')?.value;
             if (overrideVal && overrideVal.trim() !== '') newMetrics.insentifOverride = parseMoney(overrideVal);
-            else delete newMetrics.insentifOverride;
-            delete newMetrics.unitCount;
           } else {
             newMetrics.unitCount = Number($('editUnitCount')?.value || 0); 
-            delete newMetrics.insentifOverride;
           }
           break;
         case 'Sales HPZ': 
           if (newWorkerName === 'Richard Antonius') {
-              const rVal = $('editSales2MonthsAgo')?.value;
-              if (rVal && rVal.trim() !== '') newMetrics.sales2MonthsAgo = parseMoney(rVal);
-              else delete newMetrics.sales2MonthsAgo;
-          } else delete newMetrics.sales2MonthsAgo;
+            const rVal = $('editSales2MonthsAgo')?.value;
+            if (rVal && rVal.trim() !== '') newMetrics.sales2MonthsAgo = parseMoney(rVal);
+          }
           break;
         case 'Mekanik HPZ': 
           if (newWorkerName === 'Rohmad Imam Safii') {
-              const iVal = $('editInstalasiHpzAmount')?.value;
-              if (iVal && iVal.trim() !== '') newMetrics.instalasiHpzAmount = parseMoney(iVal);
-              else delete newMetrics.instalasiHpzAmount;
-          } else delete newMetrics.instalasiHpzAmount;
+            const iVal = $('editInstalasiHpzAmount')?.value;
+            if (iVal && iVal.trim() !== '') newMetrics.instalasiHpzAmount = parseMoney(iVal);
+          }
           break;
-        case 'Mekanik GPS': case 'Helper': 
+        case 'Mekanik GPS': 
           newMetrics.pasangGpsUnits = Number($('editPasangGpsUnits')?.value || 0); 
           newMetrics.cekGpsUnits = Number($('editCekGpsUnits')?.value || 0); 
-          if (newWorkerCategory === 'Helper') newMetrics.cleaningServiceAllowance = CLEANING_ALLOWANCE;
-          else delete newMetrics.cleaningServiceAllowance;
+          break;
+        case 'Helper': 
+          newMetrics.pasangGpsUnits = Number($('editPasangGpsUnits')?.value || 0); 
+          newMetrics.cekGpsUnits = Number($('editCekGpsUnits')?.value || 0); 
+          newMetrics.cleaningServiceAllowance = CLEANING_ALLOWANCE;
           break;
         case 'Mekanik CCTV': 
           newMetrics.pasangCctvUnits = Number($('editPasangCctvUnits')?.value || 0); 
@@ -696,13 +730,17 @@
 
         data = { ...data, workerName: newWorkerName, workerType: newWorkerCategory, recordMonth: newRecordMonth, defaultGajiPokok: newGajiPokok, uangMakan: newUangMakan, insentif: newInsentif, kasbonLama: newKasbonLama, potonganKasbon: newPotongan, kasbonKantor: newKasbonKantor, hasKerajinanBonus: newKerajinan, isLombok: lombokTarget, metrics: newMetrics, sisaKasbon: Math.max(0, newKasbonLama - newPotongan) };
         localStorage.setItem('selectedWorker', JSON.stringify(data)); renderPayslipView(data);
+        if (returnBtn && activeUser) {
+          if (activeUser === 'Thusen') returnBtn.href = 'payroll.html?user=Thusen';
+          else returnBtn.href = `payroll.html?type=${encodeURIComponent(newWorkerCategory)}&user=${encodeURIComponent(activeUser)}`;
+        }
 
         const changes = [];
         if (oldName !== newWorkerName) changes.push(`renamed to "${newWorkerName}"`);
         if (oldCat !== newWorkerCategory) changes.push(`moved to ${newWorkerCategory}`);
         if (oldMonth !== newRecordMonth) changes.push(`period → ${newRecordMonth}`);
         toast(`Payslip updated${changes.length ? ` — ${changes.join(', ')}` : ''}.`, 'success', 5000); closeModal();
-      } catch (err) { toast('Could not save changes to the database.', 'error'); } 
+      } catch (_err) { toast('Could not save changes to the database.', 'error'); } 
       finally { submitBtn.disabled = false; }
     });
   </script>
