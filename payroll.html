@@ -48,178 +48,311 @@
   </script>
 </head>
 
-<body class="min-h-screen bg-base text-fg font-sans antialiased p-4 sm:p-8 relative overflow-x-hidden selection:bg-brand/30">
-  <div class="pointer-events-none fixed -top-32 left-1/4 h-96 w-96 rounded-full bg-brand/10 blur-3xl"></div>
-  <div class="pointer-events-none fixed -bottom-32 right-1/4 h-96 w-96 rounded-full bg-success/10 blur-3xl"></div>
+<body class="hidden min-h-screen bg-base text-fg font-sans antialiased p-4 sm:p-8 relative overflow-x-hidden selection:bg-brand/30">
+  <!-- Dynamic Liquid Glass Mesh Blobs -->
+  <div class="pointer-events-none fixed inset-0 overflow-hidden -z-0">
+    <div class="liquid-blob-1 pointer-events-none fixed -top-40 -left-20 h-[34rem] w-[34rem] rounded-full bg-gradient-to-tr from-brand-solid/25 via-purple-600/20 to-brand/10 blur-[95px]"></div>
+    <div class="liquid-blob-2 pointer-events-none fixed -bottom-48 -right-20 h-[38rem] w-[38rem] rounded-full bg-gradient-to-br from-cyan-500/20 via-emerald-500/15 to-brand-solid/15 blur-[100px]"></div>
+    <div class="liquid-blob-3 pointer-events-none fixed top-1/2 left-1/3 h-88 w-88 rounded-full bg-gradient-to-tr from-rose-500/15 to-amber-500/15 blur-[95px]"></div>
+  </div>
 
-  <div class="relative z-10 mx-auto max-w-6xl space-y-7">
-    <header class="glass flex flex-col gap-4 rounded-2xl border border-line p-6 shadow-2xl sm:flex-row sm:items-center sm:justify-between">
-      <div class="space-y-1">
-        <button type="button" id="exitSessionBtn" class="group inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-brand transition-opacity hover:opacity-80">
-          <svg class="h-3.5 w-3.5 transition-transform group-hover:-translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>Exit Session
+  <div class="relative z-10 mx-auto max-w-6xl space-y-8">
+    <!-- Header Control Bar -->
+    <header class="glass glow-brand flex flex-col gap-4 rounded-3xl p-6 sm:p-7 sm:flex-row sm:items-center sm:justify-between">
+      <div class="space-y-1.5">
+        <button type="button" id="exitSessionBtn" class="group inline-flex items-center gap-2 rounded-full border border-brand/30 bg-brand/10 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-brand transition-all hover:bg-brand/20 active:scale-95 shadow-sm">
+          <svg class="h-3.5 w-3.5 transition-transform group-hover:-translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+          <span>Exit Session</span>
         </button>
-        <h1 class="text-2xl font-bold tracking-tight text-fg">Payroll &amp; Performance Suite</h1>
-        <p class="text-xs text-muted">Enterprise performance tracking &amp; financial governance</p>
+        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-fg">Payroll &amp; Performance Suite</h1>
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
-        <button type="button" id="themeToggleBtn" aria-label="Toggle colour theme" class="btn btn-ghost !px-3 !py-2.5">
-          <svg id="themeIconSun" class="hidden h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
-          <svg id="themeIconMoon" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+        <button type="button" id="themeToggleBtn" aria-label="Toggle colour theme" class="btn btn-ghost !px-3.5 !py-2.5 rounded-2xl shadow-md">
+          <svg id="themeIconSun" class="hidden h-4 w-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+          <svg id="themeIconMoon" class="h-4 w-4 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
         </button>
-        <div class="flex items-center gap-3 rounded-xl border border-line bg-inset px-4 py-2.5">
-          <span class="h-2 w-2 animate-pulse rounded-full bg-success" aria-hidden="true"></span>
-          <div class="flex flex-col leading-tight"><span class="text-[9px] font-bold uppercase tracking-widest text-dim">Authenticated User</span><span id="activeUserBadge" class="text-xs font-bold tracking-wide text-brand">Loading…</span></div>
+        <div class="flex items-center gap-3 rounded-2xl border border-line/80 bg-inset/70 px-4 py-2.5 shadow-inner backdrop-blur-md">
+          <span class="h-2 w-2 animate-pulse rounded-full bg-success shadow-[0_0_8px_#10b981]" aria-hidden="true"></span>
+          <div class="flex flex-col leading-tight">
+            <span class="text-[9px] font-bold uppercase tracking-widest text-dim">Active User</span>
+            <span id="activeUserBadge" class="text-xs font-extrabold tracking-wide text-brand">Loading…</span>
+          </div>
         </div>
       </div>
     </header>
 
-    <section id="adminFormSection" class="glass glow-brand hidden overflow-hidden rounded-2xl border border-line shadow-2xl">
+    <!-- General Performance Form Section -->
+    <section id="adminFormSection" class="glass glow-brand hidden overflow-hidden rounded-3xl">
       <div class="flex items-center justify-between gap-4 p-6 transition-colors hover:bg-panel/40 sm:p-8">
         <button type="button" id="toggleAdminBtn" aria-expanded="true" aria-controls="adminContent" class="group flex flex-1 items-center justify-between text-left">
-          <div><h2 class="text-base font-semibold tracking-wide text-fg">Submit General Performance Record</h2><p class="mt-0.5 text-xs text-muted">Record operational worker metrics and punctuality status for the month.</p></div>
-          <div class="mr-2 flex items-center gap-3"><span id="adminToggleLabel" class="hidden text-[10px] font-semibold uppercase tracking-widest text-muted transition-colors group-hover:text-brand sm:inline">Minimise</span><svg id="adminChevron" class="h-5 w-5 text-brand transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></div>
+          <div class="space-y-1">
+            <div class="flex items-center gap-2.5">
+              <span class="h-2 w-2 rounded-full bg-brand"></span>
+              <h2 class="text-base sm:text-lg font-bold tracking-wide text-fg">Submit General Performance Record</h2>
+            </div>
+            <p class="text-xs text-muted">Record operational worker metrics, punctuality, and current month cash loans.</p>
+          </div>
+          <div class="mr-2 flex items-center gap-3">
+            <span id="adminToggleLabel" class="hidden text-[10px] font-bold uppercase tracking-widest text-muted transition-colors group-hover:text-brand sm:inline">Minimise</span>
+            <div class="flex h-8 w-8 items-center justify-center rounded-xl bg-brand/10 text-brand group-hover:bg-brand/20 transition-colors">
+              <svg id="adminChevron" class="h-4 w-4 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+            </div>
+          </div>
         </button>
       </div>
-      <div id="adminContent" class="collapsible border-t border-line">
+      <div id="adminContent" class="collapsible border-t border-line/60">
         <div class="p-6 sm:p-8">
           <form id="payrollForm" class="space-y-6" novalidate>
             <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
-              <div><label for="recordMonth" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-fg-soft">Payroll Month Period</label><input type="month" id="recordMonth" required class="field font-mono" /></div>
-              <div><label for="workerType" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-fg-soft">Worker Category</label><select id="workerType" class="field"></select></div>
-              <div><label for="workerName" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-fg-soft">Worker Name</label><select id="workerName" required class="field"><option value="" disabled selected>Select Worker</option></select></div>
+              <div><label for="recordMonth" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Payroll Month Period</label><input type="month" id="recordMonth" required class="field font-mono" /></div>
+              <div><label for="workerType" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Worker Category</label><select id="workerType" class="field"></select></div>
+              <div><label for="workerName" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Worker Name</label><select id="workerName" required class="field"><option value="" disabled selected>Select Worker</option></select></div>
             </div>
-            <div id="punctualityBlock" class="grid grid-cols-1 gap-5 rounded-xl border border-line bg-inset/60 p-5 md:grid-cols-2">
+            <div id="punctualityBlock" class="grid grid-cols-1 gap-5 rounded-2xl border border-line/70 bg-inset/60 p-5 md:grid-cols-2 shadow-inner">
               <div>
-                <label for="hasKerajinanBonus" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-fg-soft">Bonus Kerajinan / Punctuality</label>
+                <label for="hasKerajinanBonus" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Bonus Kerajinan / Punctuality</label>
                 <select id="hasKerajinanBonus" required class="field"><option value="true">Eligible (+Rp 300.000)</option><option value="false">Ineligible</option></select>
               </div>
               <div>
-                <label for="kasbonKantorInput" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-danger">Kasbon Kantor · Current Month (IDR)</label>
+                <label for="kasbonKantorInput" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-danger">Kasbon Kantor · Current Month (IDR)</label>
                 <input type="text" id="kasbonKantorInput" value="0" inputmode="numeric" class="field money-input font-mono" />
-                <span class="mt-1.5 block text-[10px] text-dim">This resets to zero automatically for every new entry.</span>
+                <span class="mt-1.5 block text-[10px] text-dim">Resets to zero automatically for each new submission.</span>
               </div>
             </div>
-            <div id="dynamicInputs" class="grid grid-cols-1 gap-5 rounded-xl border border-brand/25 bg-brand/5 p-5 md:grid-cols-2"></div>
-            <button type="submit" id="submitPayrollBtn" class="btn btn-brand w-full">Calculate &amp; Synchronise Performance Record</button>
+            <div id="dynamicInputs" class="grid grid-cols-1 gap-5 rounded-2xl border border-brand/25 bg-brand/5 p-5 md:grid-cols-2 shadow-sm"></div>
+            <button type="submit" id="submitPayrollBtn" class="btn btn-brand w-full !py-3.5 text-xs shadow-xl">
+              <span>Calculate &amp; Synchronise Performance Record</span>
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+            </button>
           </form>
         </div>
       </div>
     </section>
 
-    <section id="lombokFormSection" class="glass glow-warn hidden overflow-hidden rounded-2xl border border-warn/40 shadow-2xl">
+    <!-- Admin Submitted Inputs Section (Admin Only) -->
+    <section id="adminInputsSection" class="glass glow-brand hidden overflow-hidden rounded-3xl">
+      <div class="flex flex-col gap-4 border-b border-line/60 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2.5">
+            <span class="h-2 w-2 rounded-full bg-brand"></span>
+            <h2 class="text-base sm:text-lg font-bold tracking-wide text-fg">Submitted Inputs</h2>
+          </div>
+          <p class="text-xs text-muted">Monthly performance inputs for your assigned categories.</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <label for="adminInputsMonthFilter" class="text-[10px] font-bold uppercase tracking-wider text-muted">Period</label>
+          <input type="month" id="adminInputsMonthFilter" class="field font-mono !w-auto" />
+        </div>
+      </div>
+      <div id="adminInputsList" class="divide-y divide-line/60 p-6 sm:p-8"></div>
+    </section>
+
+    <!-- Lombok Workers Form Section -->
+    <section id="lombokFormSection" class="glass glow-warn hidden overflow-hidden rounded-3xl">
       <div class="flex items-center justify-between gap-4 p-6 transition-colors hover:bg-panel/40 sm:p-8">
         <button type="button" id="toggleLombokBtn" aria-expanded="false" aria-controls="lombokContent" class="group flex flex-1 items-center justify-between text-left">
-          <div>
-            <div class="flex items-center gap-3"><h2 class="text-base font-semibold tracking-wide text-warn">Lombok Workers — Data Entry</h2><span class="shrink-0 rounded-full border border-warn/40 bg-warn/10 px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-widest text-warn">Owner Only</span></div>
-            <p class="mt-0.5 text-xs text-muted">Full payroll entry for Lombok team members including specific wage settings.</p>
+          <div class="space-y-1">
+            <div class="flex items-center gap-3">
+              <span class="h-2 w-2 rounded-full bg-warn"></span>
+              <h2 class="text-base sm:text-lg font-bold tracking-wide text-warn">Lombok Workers — Data Entry</h2>
+              <span class="shrink-0 rounded-full border border-warn/40 bg-warn/15 px-3 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-warn shadow-sm">Owner Only</span>
+            </div>
+            <p class="text-xs text-muted">Complete payroll submission for Lombok team members including monthly wage allowances.</p>
           </div>
-          <div class="mr-2 flex items-center gap-3"><span id="lombokToggleLabel" class="hidden text-[10px] font-semibold uppercase tracking-widest text-muted transition-colors group-hover:text-warn sm:inline">Expand</span><svg id="lombokChevron" class="h-5 w-5 -rotate-90 text-warn transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></div>
+          <div class="mr-2 flex items-center gap-3">
+            <span id="lombokToggleLabel" class="hidden text-[10px] font-bold uppercase tracking-widest text-muted transition-colors group-hover:text-warn sm:inline">Expand</span>
+            <div class="flex h-8 w-8 items-center justify-center rounded-xl bg-warn/10 text-warn group-hover:bg-warn/20 transition-colors">
+              <svg id="lombokChevron" class="h-4 w-4 -rotate-90 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+            </div>
+          </div>
         </button>
       </div>
-      <div id="lombokContent" class="collapsible is-collapsed border-t border-warn/20">
+      <div id="lombokContent" class="collapsible is-collapsed border-t border-warn/25">
         <div class="p-6 sm:p-8">
           <form id="lombokForm" class="space-y-6" novalidate>
             <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
-              <div><label for="lombokWorker" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-fg-soft">Worker</label><select id="lombokWorker" required class="field"><option value="" disabled selected>Select Lombok Worker</option></select></div>
-              <div><span class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-fg-soft">Category</span><div id="lombokCategoryDisplay" class="field !cursor-not-allowed font-mono font-semibold !text-warn">—</div></div>
-              <div><label for="lombokRecordMonth" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-fg-soft">Payroll Month Period</label><input type="month" id="lombokRecordMonth" required class="field font-mono" /></div>
+              <div><label for="lombokWorker" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Worker</label><select id="lombokWorker" required class="field"><option value="" disabled selected>Select Lombok Worker</option></select></div>
+              <div><span class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Category</span><div id="lombokCategoryDisplay" class="field !cursor-not-allowed font-mono font-bold !text-warn">—</div></div>
+              <div><label for="lombokRecordMonth" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Payroll Month Period</label><input type="month" id="lombokRecordMonth" required class="field font-mono" /></div>
             </div>
             
-            <div class="grid grid-cols-1 gap-5 rounded-xl border border-line bg-inset/40 p-5 md:grid-cols-4">
+            <div class="grid grid-cols-1 gap-5 rounded-2xl border border-warn/30 bg-inset/60 p-5 md:grid-cols-4 shadow-inner">
               <div>
-                <label for="lombokUangMakanInput" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-success">Uang Makan (IDR)</label>
+                <label for="lombokUangMakanInput" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-success">Uang Makan (IDR)</label>
                 <input type="text" id="lombokUangMakanInput" value="0" inputmode="numeric" class="field money-input font-mono" />
               </div>
               <div>
-                <label for="lombokInsentifInput" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-success">Insentif (IDR)</label>
+                <label for="lombokInsentifInput" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-success">Insentif (IDR)</label>
                 <input type="text" id="lombokInsentifInput" value="0" inputmode="numeric" class="field money-input font-mono" />
               </div>
               <div>
-                <label for="lombokKasbonLamaInput" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-warn">Total Kasbon Lama</label>
+                <label for="lombokKasbonLamaInput" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-warn">Total Kasbon Lama</label>
                 <input type="text" id="lombokKasbonLamaInput" value="0" inputmode="numeric" class="field money-input font-mono" />
               </div>
               <div>
-                <label for="lombokPotonganKasbonInput" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-warn">Potongan Bulanan</label>
+                <label for="lombokPotonganKasbonInput" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-warn">Potongan Bulanan</label>
                 <input type="text" id="lombokPotonganKasbonInput" value="0" inputmode="numeric" class="field money-input font-mono" />
               </div>
               <div class="md:col-span-4">
-                <label for="lombokKasbonKantorInput" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-danger">Kasbon Kantor · Current Month (IDR)</label>
+                <label for="lombokKasbonKantorInput" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-danger">Kasbon Kantor · Current Month (IDR)</label>
                 <input type="text" id="lombokKasbonKantorInput" value="0" inputmode="numeric" class="field money-input font-mono" />
               </div>
             </div>
             
-            <div id="lombokDynamicInputs" class="grid grid-cols-1 gap-5 rounded-xl border border-warn/30 bg-warn/5 p-5 md:grid-cols-2"></div>
-            <button type="submit" id="lombokSubmitBtn" class="btn btn-warn w-full">Submit Lombok Performance Record</button>
+            <div id="lombokDynamicInputs" class="grid grid-cols-1 gap-5 rounded-2xl border border-warn/30 bg-warn/5 p-5 md:grid-cols-2 shadow-sm"></div>
+            <button type="submit" id="lombokSubmitBtn" class="btn btn-warn w-full !py-3.5 text-xs shadow-xl">
+              <span>Submit Lombok Performance Record</span>
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+            </button>
           </form>
         </div>
       </div>
     </section>
 
-    <section id="gajiPokokSettingsSection" class="glass glow-warn hidden overflow-hidden rounded-2xl border border-warn/30 shadow-2xl">
+    <!-- Base Wage & Worker Loan Management (Owner Only) -->
+    <section id="gajiPokokSettingsSection" class="glass glow-warn hidden overflow-hidden rounded-3xl">
       <div class="flex items-center justify-between gap-4 p-6 transition-colors hover:bg-panel/40 sm:p-8">
         <button type="button" id="toggleSettingsBtn" aria-expanded="false" aria-controls="settingsContent" class="group flex flex-1 items-center justify-between text-left">
-          <div><h2 class="text-base font-semibold tracking-wide text-warn">Base Wage &amp; Worker Loan Management</h2><p class="mt-0.5 text-xs text-muted">Configure baseline wage standards and manage active worker loans &amp; monthly deductions.</p></div>
-          <div class="mr-2 flex items-center gap-3"><span id="settingsToggleLabel" class="hidden text-[10px] font-semibold uppercase tracking-widest text-muted transition-colors group-hover:text-warn sm:inline">Expand</span><svg id="settingsChevron" class="h-5 w-5 -rotate-90 text-warn transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></div>
+          <div class="space-y-1">
+            <div class="flex items-center gap-2.5">
+              <span class="h-2 w-2 rounded-full bg-amber-400"></span>
+              <h2 class="text-base sm:text-lg font-bold tracking-wide text-warn">Base Wage &amp; Worker Loan Management</h2>
+            </div>
+            <p class="text-xs text-muted">Configure baseline wage standards, manage ongoing worker loans and monthly deductions.</p>
+          </div>
+          <div class="mr-2 flex items-center gap-3">
+            <span id="settingsToggleLabel" class="hidden text-[10px] font-bold uppercase tracking-widest text-muted transition-colors group-hover:text-warn sm:inline">Expand</span>
+            <div class="flex h-8 w-8 items-center justify-center rounded-xl bg-warn/10 text-warn group-hover:bg-warn/20 transition-colors">
+              <svg id="settingsChevron" class="h-4 w-4 -rotate-90 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+            </div>
+          </div>
         </button>
-        <button type="button" id="openWorkerRosterModalBtn" title="Manage worker roster" class="btn btn-ghost !border-warn/40 !p-2.5 !text-warn hover:!bg-warn/10"><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg></button>
+        <button type="button" id="openWorkerRosterModalBtn" title="Manage worker roster" class="btn btn-ghost !border-warn/40 !p-3 !text-warn hover:!bg-warn/15 rounded-2xl shadow-sm">
+          <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        </button>
       </div>
-      <div id="settingsContent" class="collapsible is-collapsed border-t border-warn/20">
+      <div id="settingsContent" class="collapsible is-collapsed border-t border-warn/25">
         <div class="p-6 sm:p-8">
           <form id="gajiPokokForm" class="space-y-6" novalidate>
-            <div class="grid grid-cols-1 gap-5 rounded-xl border border-line bg-inset/60 p-5 md:grid-cols-2">
-              <div><label for="settingCategorySelect" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-muted">Category Filter</label><select id="settingCategorySelect" class="field"></select></div>
-              <div><label for="settingWorkerSelect" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-muted">Worker</label><select id="settingWorkerSelect" required class="field"><option value="" disabled selected>Select Worker</option></select></div>
+            <div class="grid grid-cols-1 gap-5 rounded-2xl border border-line/70 bg-inset/60 p-5 md:grid-cols-2 shadow-inner">
+              <div><label for="settingCategorySelect" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-muted">Category Filter</label><select id="settingCategorySelect" class="field"></select></div>
+              <div><label for="settingWorkerSelect" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-muted">Worker</label><select id="settingWorkerSelect" required class="field"><option value="" disabled selected>Select Worker</option></select></div>
             </div>
             <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
-              <div><label for="settingGajiPokokAmount" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-fg-soft">Base Salary (Gaji Pokok)</label><input type="text" id="settingGajiPokokAmount" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
-              <div><label for="settingInsentifAmount" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-fg-soft">Incentive (Insentif)</label><input type="text" id="settingInsentifAmount" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
-              <div><label for="settingUangMakanAmount" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-fg-soft">Meal Allowance (Uang Makan)</label><input type="text" id="settingUangMakanAmount" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
+              <div><label for="settingGajiPokokAmount" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Base Salary (Gaji Pokok)</label><input type="text" id="settingGajiPokokAmount" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
+              <div><label for="settingInsentifAmount" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Incentive (Insentif)</label><input type="text" id="settingInsentifAmount" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
+              <div><label for="settingUangMakanAmount" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Meal Allowance (Uang Makan)</label><input type="text" id="settingUangMakanAmount" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
             </div>
-            <div class="grid grid-cols-1 gap-5 rounded-xl border border-warn/30 bg-warn/5 p-5 md:grid-cols-4">
-              <div><label for="settingKasbonLama" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-warn">Total Existing Loan</label><input type="text" id="settingKasbonLama" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
-              <div><label for="settingPotonganKasbon" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-warn">Monthly Deduction</label><input type="text" id="settingPotonganKasbon" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
-              <div><label for="settingKasbonKantor" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-danger">Kasbon Kantor (One-time)</label><input type="text" id="settingKasbonKantor" value="0" inputmode="numeric" class="field money-input font-mono" /></div>
-              <div><span class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-warn">Remaining Loan</span><output id="settingSisaKasbonDisplay" class="block rounded-xl border border-line bg-inset px-4 py-2.5 font-mono text-xs font-bold text-warn">Rp 0</output></div>
+            <div class="grid grid-cols-1 gap-5 rounded-2xl border border-warn/30 bg-warn/5 p-5 md:grid-cols-4 shadow-inner">
+              <div><label for="settingKasbonLama" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-warn">Total Existing Loan</label><input type="text" id="settingKasbonLama" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
+              <div><label for="settingPotonganKasbon" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-warn">Monthly Deduction</label><input type="text" id="settingPotonganKasbon" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
+              <div><label for="settingKasbonKantor" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-danger">Kasbon Kantor (One-time)</label><input type="text" id="settingKasbonKantor" value="0" inputmode="numeric" class="field money-input font-mono" /></div>
+              <div>
+                <span class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-warn">Remaining Loan</span>
+                <output id="settingSisaKasbonDisplay" class="block rounded-xl border border-line/80 bg-inset px-4 py-2.5 font-mono text-xs font-bold text-warn shadow-inner">Rp 0</output>
+              </div>
             </div>
-            <button type="submit" class="btn btn-warn w-full">Save Baseline &amp; Loan Configuration</button>
+            <button type="submit" class="btn btn-warn w-full !py-3.5 text-xs shadow-xl">
+              <span>Save Baseline &amp; Loan Configuration</span>
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+            </button>
           </form>
         </div>
       </div>
     </section>
 
-    <section id="ownerSection" class="glass glow-success hidden overflow-hidden rounded-2xl border border-line shadow-2xl">
+    <!-- Pending Admin Inputs Section (Owner Only) -->
+    <section id="pendingInputsSection" class="glass glow-brand hidden overflow-hidden rounded-3xl">
+      <div class="flex flex-wrap items-center justify-between gap-4 border-b border-line/60 p-6 sm:p-8">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2.5">
+            <span class="h-2 w-2 rounded-full bg-brand"></span>
+            <h2 class="text-base sm:text-lg font-bold tracking-wide text-fg">Pending Inputs</h2>
+            <span class="shrink-0 rounded-full border border-brand/40 bg-brand/15 px-3 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-brand shadow-sm">Owner Only</span>
+          </div>
+          <p class="text-xs text-muted">Admin submissions awaiting review and finalization.</p>
+        </div>
+        <span id="pendingInputsCount" class="rounded-full border border-brand/30 bg-brand/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-brand">0 Pending</span>
+      </div>
+      <div id="pendingInputsList" class="divide-y divide-line/60 p-6 sm:p-8"></div>
+    </section>
+
+    <!-- Financial & Performance Overview Table Section -->
+    <section id="ownerSection" class="glass glow-success hidden overflow-hidden rounded-3xl">
       <div class="flex flex-wrap items-center justify-between gap-4 p-6 transition-colors hover:bg-panel/40 sm:p-8">
-        <button type="button" id="toggleTableTitleArea" class="flex-1 text-left"><h2 class="text-base font-semibold tracking-wide text-success">Financial &amp; Performance Overview</h2><p class="mt-0.5 text-xs text-muted">Real-time compilation of submissions, loan deductions and net wages.</p></button>
+        <button type="button" id="toggleTableTitleArea" class="flex-1 text-left space-y-1">
+          <div class="flex items-center gap-2.5">
+            <span class="h-2 w-2 rounded-full bg-success"></span>
+            <h2 class="text-base sm:text-lg font-bold tracking-wide text-success">Financial &amp; Performance Overview</h2>
+          </div>
+          <p class="text-xs text-muted">Real-time compilation of submissions, loan deductions, and net take-home pay.</p>
+        </button>
         <div class="flex items-center gap-2.5">
-          <button type="button" id="toggleFilterBtn" aria-expanded="false" aria-controls="filterToolbar" class="btn btn-ghost !border-success/40 !px-3 !py-2 !text-[11px] !text-success hover:!bg-success/10"><svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg><span id="filterBtnLabel">Filters</span><svg id="filterChevron" class="h-3 w-3 -rotate-90 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></button>
-          <span class="hidden rounded-full border border-success/40 bg-success/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-success sm:inline-block">Executive</span>
-          <button type="button" id="toggleTableBtn" aria-expanded="true" aria-controls="tableContent" class="btn btn-ghost !border-transparent !px-2 !py-2 !text-muted hover:!text-success"><span id="tableToggleLabel" class="text-[10px] font-semibold uppercase tracking-widest">Minimise</span><svg id="tableChevron" class="h-5 w-5 text-success transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg></button>
+          <button type="button" id="toggleFilterBtn" aria-expanded="false" aria-controls="filterToolbar" class="btn btn-ghost !border-success/40 !px-3.5 !py-2 !text-[11px] !text-success hover:!bg-success/15 rounded-2xl shadow-sm">
+            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg>
+            <span id="filterBtnLabel">Filters</span>
+            <svg id="filterChevron" class="h-3 w-3 -rotate-90 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <span class="hidden rounded-full border border-success/40 bg-success/15 px-3 py-1 text-[10px] font-extrabold uppercase tracking-widest text-success sm:inline-block shadow-sm">Executive</span>
+          <button type="button" id="toggleTableBtn" aria-expanded="true" aria-controls="tableContent" class="btn btn-ghost !border-transparent !px-2.5 !py-2 !text-muted hover:!text-success rounded-xl">
+            <span id="tableToggleLabel" class="text-[10px] font-bold uppercase tracking-widest">Minimise</span>
+            <svg id="tableChevron" class="h-4 w-4 text-success transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+          </button>
         </div>
       </div>
-      <div id="tableContent" class="collapsible space-y-5 px-6 pb-6 sm:px-8 sm:pb-8">
-        <div class="flex flex-col items-start justify-between gap-4 rounded-xl border border-success/40 bg-gradient-to-r from-success/10 via-transparent to-success/10 p-5 sm:flex-row sm:items-center">
-          <div class="space-y-1"><span class="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-widest text-success"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>Total Payroll Commitment</span><p id="summarySubtext" class="text-xs text-muted">Total net payroll expense across all visible employees.</p></div>
-          <div class="text-left sm:text-right"><span id="grandTotalWageDisplay" class="block font-mono text-2xl font-black tracking-tight text-success">Rp 0</span><span id="grandTotalRecordCount" class="text-[10px] font-semibold text-muted">0 Submissions Included</span></div>
+      
+      <div id="tableContent" class="collapsible space-y-6 px-6 pb-6 sm:px-8 sm:pb-8">
+        <!-- KPI Stat Block -->
+        <div class="flex flex-col items-start justify-between gap-5 rounded-2xl border border-success/40 bg-gradient-to-r from-success/15 via-transparent to-success/10 p-6 sm:flex-row sm:items-center shadow-lg backdrop-blur-md">
+          <div class="space-y-1.5">
+            <span class="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-widest text-success">
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              Total Net Payroll Commitment
+            </span>
+            <p id="summarySubtext" class="text-xs text-muted">Total net payroll expense across all visible employees.</p>
+          </div>
+          <div class="text-left sm:text-right">
+            <span id="grandTotalWageDisplay" class="block font-mono text-3xl font-black tracking-tight text-success drop-shadow-sm">Rp 0</span>
+            <span id="grandTotalRecordCount" class="inline-block mt-0.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 text-[10px] font-bold text-success">0 Submissions Included</span>
+          </div>
         </div>
+
+        <!-- Filter Toolbar -->
         <div id="filterToolbar" class="collapsible is-collapsed">
-          <div class="rounded-xl border border-line bg-inset/70 p-4">
+          <div class="rounded-2xl border border-line/70 bg-inset/70 p-5 shadow-inner backdrop-blur-md">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div><label for="tablePeriodFilter" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted">Period / Month</label><input type="month" id="tablePeriodFilter" class="field font-mono" /></div>
               <div><label for="tableCategoryFilter" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted">Category</label><select id="tableCategoryFilter" class="field"></select></div>
               <div><label for="tableSearchInput" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted">Search Employee</label><input type="text" id="tableSearchInput" placeholder="Filter by name…" class="field" /></div>
             </div>
-            <div class="flex justify-end pt-2.5"><button type="button" id="clearPeriodFilterBtn" class="text-[10px] font-semibold uppercase tracking-wider text-brand transition-opacity hover:opacity-75">Show All Periods</button></div>
+            <div class="flex justify-end pt-3">
+              <button type="button" id="clearPeriodFilterBtn" class="rounded-lg px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-brand transition-colors hover:bg-brand/10">Show All Periods</button>
+            </div>
           </div>
         </div>
-        <div class="overflow-x-auto rounded-xl border border-line shadow-2xl">
-          <table class="w-full text-left text-xs text-fg-soft">
-            <thead class="border-b border-line bg-inset text-[10px] uppercase tracking-wider text-muted">
+
+        <!-- Table Container -->
+        <div class="overflow-x-auto rounded-2xl border border-line/70 shadow-2xl backdrop-blur-md">
+          <table class="w-full text-left text-xs text-fg-soft border-collapse">
+            <thead class="border-b border-line bg-inset/90 text-[10px] uppercase tracking-wider text-muted backdrop-blur-md sticky top-0 z-20">
               <tr>
-                <th class="p-4 font-semibold">Employee</th><th class="p-4 font-semibold">Category</th><th class="p-4 font-semibold">Period</th><th class="p-4 font-semibold">Base Salary</th><th class="p-4 font-semibold">Meal</th><th class="p-4 font-semibold text-success">Insentif</th><th class="p-4 font-semibold">Kerajinan</th><th class="p-4 font-semibold">Loan Deduction</th><th class="p-4 font-semibold">Kasbon Kantor</th><th class="p-4 font-semibold">Remaining Loan</th><th class="p-4 font-bold text-success">TOTAL WAGE</th><th class="p-4 font-semibold">Submitted By</th><th class="p-4 text-center font-semibold">Actions</th>
+                <th class="p-4 font-bold">Employee</th>
+                <th class="p-4 font-bold">Category</th>
+                <th class="p-4 font-bold">Period</th>
+                <th class="p-4 font-bold">Base Salary</th>
+                <th class="p-4 font-bold">Meal</th>
+                <th class="p-4 font-bold text-success">Insentif</th>
+                <th class="p-4 font-bold">Kerajinan</th>
+                <th class="p-4 font-bold">Loan Deduction</th>
+                <th class="p-4 font-bold">Kasbon Kantor</th>
+                <th class="p-4 font-bold">Remaining Loan</th>
+                <th class="p-4 font-black text-success">TOTAL WAGE</th>
+                <th class="p-4 font-bold">Submitted By</th>
+                <th class="p-4 text-center font-bold sticky right-0 bg-inset/95 border-l border-line shadow-md">Actions</th>
               </tr>
             </thead>
-            <tbody id="payrollTableBody" class="divide-y divide-line/60 bg-panel/40"></tbody>
+            <tbody id="payrollTableBody" class="divide-y divide-line/60 bg-panel/30"></tbody>
             <tfoot id="payrollTableFooter" class="border-t border-line bg-inset text-xs font-bold"></tfoot>
           </table>
         </div>
@@ -227,23 +360,37 @@
     </section>
   </div>
 
-  <div id="workerRosterModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-base/80 p-4 backdrop-blur-md">
-    <div class="glass max-h-[90vh] w-full max-w-lg space-y-6 overflow-y-auto rounded-2xl border border-warn/40 p-6 shadow-2xl">
-      <div class="flex items-start justify-between border-b border-line pb-3">
-        <div><h3 class="text-base font-bold text-warn">Worker Roster Management</h3><p class="text-xs text-muted">Add new workers or remove existing team members.</p></div>
-        <button type="button" id="closeWorkerRosterModalBtn" aria-label="Close" class="p-1 text-muted transition-colors hover:text-fg"><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
-      </div>
-      <form id="addWorkerForm" class="space-y-4 rounded-xl border border-line bg-inset/60 p-4" novalidate>
-        <span class="block text-[11px] font-bold uppercase tracking-wider text-warn">Add New Employee</span>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div><label for="newWorkerCategory" class="mb-1 block text-[10px] font-bold uppercase text-muted">Category</label><select id="newWorkerCategory" required class="field"></select></div>
-          <div><label for="newWorkerName" class="mb-1 block text-[10px] font-bold uppercase text-muted">Full Name</label><input type="text" id="newWorkerName" required placeholder="Employee name" class="field" /></div>
+  <!-- Worker Roster Modal -->
+  <div id="workerRosterModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-base/70 p-4 backdrop-blur-xl">
+    <div class="glass glow-warn max-h-[90vh] w-full max-w-lg space-y-6 overflow-y-auto rounded-3xl p-6 sm:p-7 shadow-2xl">
+      <div class="flex items-start justify-between border-b border-line/70 pb-4">
+        <div>
+          <h3 class="text-lg font-bold text-warn">Worker Roster Management</h3>
+          <p class="text-xs text-muted">Add new workers or manage existing team members by category.</p>
         </div>
-        <button type="submit" class="btn btn-warn w-full !py-2.5">+ Add to Roster</button>
+        <button type="button" id="closeWorkerRosterModalBtn" aria-label="Close" class="rounded-xl p-1.5 text-muted transition-colors hover:bg-panel hover:text-fg">
+          <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="addWorkerForm" class="space-y-4 rounded-2xl border border-line/70 bg-inset/60 p-5 shadow-inner" novalidate>
+        <div class="flex items-center gap-2">
+          <span class="h-2 w-2 rounded-full bg-warn"></span>
+          <span class="block text-[11px] font-bold uppercase tracking-wider text-warn">Add New Employee</span>
+        </div>
+        <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div><label for="newWorkerCategory" class="mb-1 block text-[10px] font-bold uppercase text-muted">Category</label><select id="newWorkerCategory" required class="field text-xs"></select></div>
+          <div><label for="newWorkerName" class="mb-1 block text-[10px] font-bold uppercase text-muted">Full Name</label><input type="text" id="newWorkerName" required placeholder="Employee name" class="field text-xs" /></div>
+        </div>
+        <button type="submit" class="btn btn-warn w-full !py-3 text-xs shadow-md">+ Add to Roster</button>
       </form>
-      <div class="space-y-3">
-        <div class="flex items-center justify-between gap-3"><span class="text-[11px] font-bold uppercase tracking-wider text-fg-soft">Existing Roster</span><select id="rosterCategoryFilter" class="field !w-auto !py-1.5 !text-[11px] !text-warn"></select></div>
-        <div id="rosterListContainer" class="max-h-64 divide-y divide-line/70 overflow-y-auto rounded-xl border border-line bg-inset/60 p-2"></div>
+
+      <div class="space-y-3.5">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-fg-soft">Active Roster Directory</span>
+          <select id="rosterCategoryFilter" class="field !w-auto !py-1.5 !px-3 !text-[11px] !text-warn font-semibold"></select>
+        </div>
+        <div id="rosterListContainer" class="max-h-64 divide-y divide-line/60 overflow-y-auto rounded-2xl border border-line/70 bg-inset/60 p-2 shadow-inner"></div>
       </div>
     </div>
   </div>

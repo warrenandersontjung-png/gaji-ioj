@@ -1,0 +1,411 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model & Role Matrix
+// ===============================================================
+//
+// Application: gaji-ioj (Internal Payroll Portal)
+// Project ID: payroll-tracker-55409
+// Authentication: Firebase Authentication (Email/Password).
+// Authorization: Role documents in `roles/{uid}` (owner-only console creation
+// for owners; owner-managed admin roles in Phase 11) + category scoping via
+// `allowedCategories` for admins.
+//
+// Role Matrix:
+//   - roles/{uid}:
+//       read:   that user (own doc) or owner
+//       create: owner for other UIDs only (role == 'admin', valid schema)
+//       update: owner for other UIDs whose existing role == 'admin'
+//       delete: owner for other UIDs whose existing role == 'admin'
+//   - worker_roster/{categoryName}:
+//       read:   owner, or admin if categoryName in allowedCategories
+//       write:  owner create/update only (delete denied)
+//   - default_wages/{wageId}:
+//       read:   owner only
+//       write:  owner only
+//   - payroll_records/{recordId}:
+//       read:   owner only
+//       create: owner only, deterministic ID `${workerName}__${recordMonth}`
+//       update: owner only (legacy-compatible update validator)
+//       delete: owner only
+//   - payroll_inputs/{inputId}:
+//       get:    owner, or admin if doc does not exist (resource == null) or submittedByUid == request.auth.uid
+//       list:   owner, or admin if resource.data.submittedByUid == request.auth.uid
+//       create: owner, or admin in allowedCategories with deterministic ID,
+//               status == 'pending', submittedByUid == request.auth.uid
+//       update: owner anything, or admin for own pending doc in allowedCategories
+//               with immutable workerName, workerType, recordMonth, submittedByUid, status == 'pending'
+//       delete: owner, or admin for own pending doc in allowedCategories
+//   - Any other path: read/write denied
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Auth & Role Helper Functions
+    // ===============================================================
+
+    function roleDoc() {
+      return get(/databases/$(database)/documents/roles/$(request.auth.uid)).data;
+    }
+
+    function hasRole() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/roles/$(request.auth.uid));
+    }
+
+    function role() {
+      return roleDoc().role;
+    }
+
+    function isOwner() {
+      return hasRole() && role() == 'owner';
+    }
+
+    function isStaff() {
+      return hasRole() && (role() == 'owner' || role() == 'admin');
+    }
+
+    function inMyCategories(cat) {
+      return 'allowedCategories' in roleDoc() &&
+        roleDoc().allowedCategories is list &&
+        roleDoc().allowedCategories.hasAny([cat]);
+    }
+
+    function canUseCategory(cat) {
+      return isOwner() || (isStaff() && inMyCategories(cat));
+    }
+
+    // ===============================================================
+    // Value & Domain Validators
+    // ===============================================================
+
+    // Validate that a value is a non-negative number (integer or float)
+    function isNonNegativeNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    // Validate performance & incentive metrics map
+    function isValidMetrics(m) {
+      return m is map &&
+        m.size() <= 20 &&
+        m.keys().hasOnly([
+          'unitCount',
+          'insentifOverride',
+          'sales2MonthsAgo',
+          'sales3Months', // Legacy key from early 2026-09 records
+          'instalasiHpzAmount',
+          'pasangGpsUnits',
+          'cekGpsUnits',
+          'pasangCctvUnits',
+          'servisCctvUnits',
+          'cleaningServiceAllowance'
+        ]) &&
+        (!('unitCount' in m) || isNonNegativeNumber(m.unitCount)) &&
+        (!('insentifOverride' in m) || isNonNegativeNumber(m.insentifOverride)) &&
+        (!('sales2MonthsAgo' in m) || isNonNegativeNumber(m.sales2MonthsAgo)) &&
+        (!('sales3Months' in m) || isNonNegativeNumber(m.sales3Months)) &&
+        (!('instalasiHpzAmount' in m) || isNonNegativeNumber(m.instalasiHpzAmount)) &&
+        (!('pasangGpsUnits' in m) || isNonNegativeNumber(m.pasangGpsUnits)) &&
+        (!('cekGpsUnits' in m) || isNonNegativeNumber(m.cekGpsUnits)) &&
+        (!('pasangCctvUnits' in m) || isNonNegativeNumber(m.pasangCctvUnits)) &&
+        (!('servisCctvUnits' in m) || isNonNegativeNumber(m.servisCctvUnits)) &&
+        (!('cleaningServiceAllowance' in m) || isNonNegativeNumber(m.cleaningServiceAllowance));
+    }
+
+    // Strict validator for creating monthly payroll submissions in `payroll_records`
+    function isValidPayrollRecord(data) {
+      return data.keys().hasAll([
+          'workerName',
+          'workerType',
+          'recordMonth',
+          'defaultGajiPokok',
+          'uangMakan',
+          'insentif',
+          'hasKerajinanBonus',
+          'kasbonLama',
+          'potonganKasbon',
+          'kasbonKantor',
+          'isLombok',
+          'metrics'
+        ]) &&
+        data.keys().hasOnly([
+          'workerName',
+          'workerType',
+          'recordMonth',
+          'defaultGajiPokok',
+          'uangMakan',
+          'insentif',
+          'hasKerajinanBonus',
+          'kasbonLama',
+          'potonganKasbon',
+          'kasbonKantor',
+          'isLombok',
+          'metrics',
+          'timestamp',
+          'submittedBy',
+          'dateISO'
+        ]) &&
+        data.workerName is string &&
+        data.workerName.size() >= 1 &&
+        data.workerName.size() <= 100 &&
+        data.workerType is string &&
+        data.workerType.size() >= 1 &&
+        data.workerType.size() <= 50 &&
+        data.recordMonth is string &&
+        data.recordMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$') &&
+        isNonNegativeNumber(data.defaultGajiPokok) &&
+        isNonNegativeNumber(data.uangMakan) &&
+        isNonNegativeNumber(data.insentif) &&
+        data.hasKerajinanBonus is bool &&
+        isNonNegativeNumber(data.kasbonLama) &&
+        isNonNegativeNumber(data.potonganKasbon) &&
+        isNonNegativeNumber(data.kasbonKantor) &&
+        data.isLombok is bool &&
+        isValidMetrics(data.metrics) &&
+        (!('timestamp' in data) || data.timestamp is timestamp) &&
+        (!('submittedBy' in data) || (data.submittedBy is string && data.submittedBy.size() <= 100)) &&
+        (!('dateISO' in data) || (data.dateISO is string && data.dateISO.size() <= 50));
+    }
+
+    // Legacy-compatible validator for updating `payroll_records`.
+    // 30 legacy records lack defaultGajiPokok/uangMakan/insentif/isLombok (and 26 lack
+    // kasbonLama/potonganKasbon), so only the 8 always-present fields are required here.
+    function isValidPayrollRecordUpdate(data) {
+      return data.keys().hasAll([
+          'workerName',
+          'workerType',
+          'recordMonth',
+          'hasKerajinanBonus',
+          'kasbonKantor',
+          'metrics',
+          'submittedBy',
+          'timestamp'
+        ]) &&
+        data.keys().hasOnly([
+          'workerName',
+          'workerType',
+          'recordMonth',
+          'defaultGajiPokok',
+          'uangMakan',
+          'insentif',
+          'hasKerajinanBonus',
+          'kasbonLama',
+          'potonganKasbon',
+          'kasbonKantor',
+          'isLombok',
+          'metrics',
+          'timestamp',
+          'submittedBy',
+          'dateISO'
+        ]) &&
+        data.workerName is string &&
+        data.workerName.size() >= 1 &&
+        data.workerName.size() <= 100 &&
+        data.workerType is string &&
+        data.workerType.size() >= 1 &&
+        data.workerType.size() <= 50 &&
+        data.recordMonth is string &&
+        data.recordMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$') &&
+        data.hasKerajinanBonus is bool &&
+        isNonNegativeNumber(data.kasbonKantor) &&
+        isValidMetrics(data.metrics) &&
+        data.submittedBy is string &&
+        data.submittedBy.size() <= 100 &&
+        data.timestamp is timestamp &&
+        (!('defaultGajiPokok' in data) || isNonNegativeNumber(data.defaultGajiPokok)) &&
+        (!('uangMakan' in data) || isNonNegativeNumber(data.uangMakan)) &&
+        (!('insentif' in data) || isNonNegativeNumber(data.insentif)) &&
+        (!('kasbonLama' in data) || isNonNegativeNumber(data.kasbonLama)) &&
+        (!('potonganKasbon' in data) || isNonNegativeNumber(data.potonganKasbon)) &&
+        (!('isLombok' in data) || data.isLombok is bool) &&
+        (!('dateISO' in data) || (data.dateISO is string && data.dateISO.size() <= 50));
+    }
+
+    // Validator for worker wage & loan configuration in `default_wages`
+    function isValidDefaultWage(data, wageId) {
+      return data.keys().size() > 0 &&
+        data.keys().hasOnly([
+          'workerName',
+          'workerType',
+          'defaultGajiPokok',
+          'uangMakan',
+          'insentif',
+          'hasKerajinanBonus',
+          'isLombok',
+          'kasbonLama',
+          'potonganKasbon',
+          'kasbonKantor',
+          'metrics',
+          'updatedAt'
+        ]) &&
+        (!('workerName' in data) || (data.workerName is string && data.workerName.size() >= 1 && data.workerName.size() <= 100 && data.workerName == wageId)) &&
+        (!('workerType' in data) || (data.workerType is string && data.workerType.size() >= 1 && data.workerType.size() <= 50)) &&
+        (!('defaultGajiPokok' in data) || isNonNegativeNumber(data.defaultGajiPokok)) &&
+        (!('uangMakan' in data) || isNonNegativeNumber(data.uangMakan)) &&
+        (!('insentif' in data) || isNonNegativeNumber(data.insentif)) &&
+        (!('hasKerajinanBonus' in data) || data.hasKerajinanBonus is bool) &&
+        (!('isLombok' in data) || data.isLombok is bool) &&
+        (!('kasbonLama' in data) || isNonNegativeNumber(data.kasbonLama)) &&
+        (!('potonganKasbon' in data) || isNonNegativeNumber(data.potonganKasbon)) &&
+        (!('kasbonKantor' in data) || isNonNegativeNumber(data.kasbonKantor)) &&
+        (!('metrics' in data) || isValidMetrics(data.metrics)) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // Validator for roster categories in `worker_roster`
+    function isValidWorkerRoster(data, categoryName) {
+      return data.keys().hasAll(['category', 'workers']) &&
+        data.keys().hasOnly(['category', 'workers']) &&
+        data.category is string &&
+        data.category.size() >= 1 &&
+        data.category.size() <= 50 &&
+        data.category == categoryName &&
+        data.workers is list &&
+        data.workers.size() <= 200;
+    }
+
+    // Validator for admin-submitted inputs in `payroll_inputs`
+    function isValidPayrollInput(data) {
+      return data.keys().hasAll([
+          'workerName',
+          'workerType',
+          'recordMonth',
+          'hasKerajinanBonus',
+          'kasbonKantor',
+          'metrics',
+          'status',
+          'submittedByUid',
+          'submittedByName',
+          'timestamp'
+        ]) &&
+        data.keys().hasOnly([
+          'workerName',
+          'workerType',
+          'recordMonth',
+          'hasKerajinanBonus',
+          'kasbonKantor',
+          'metrics',
+          'status',
+          'submittedByUid',
+          'submittedByName',
+          'timestamp',
+          'finalizedAt',
+          'finalizedRecordId'
+        ]) &&
+        data.workerName is string &&
+        data.workerName.size() >= 1 &&
+        data.workerName.size() <= 100 &&
+        data.workerType is string &&
+        data.workerType.size() >= 1 &&
+        data.workerType.size() <= 50 &&
+        data.recordMonth is string &&
+        data.recordMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$') &&
+        data.hasKerajinanBonus is bool &&
+        isNonNegativeNumber(data.kasbonKantor) &&
+        isValidMetrics(data.metrics) &&
+        (data.status == 'pending' || data.status == 'finalized') &&
+        data.submittedByUid is string &&
+        data.submittedByUid.size() >= 1 &&
+        data.submittedByName is string &&
+        data.submittedByName.size() <= 100 &&
+        data.timestamp is timestamp &&
+        (!('finalizedAt' in data) || data.finalizedAt is timestamp) &&
+        (!('finalizedRecordId' in data) || (data.finalizedRecordId is string && data.finalizedRecordId.size() <= 150));
+    }
+
+    // Validator for owner-managed admin role documents in `roles` (Phase 11)
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['role', 'displayName', 'allowedCategories']) &&
+        data.keys().hasOnly([
+          'role',
+          'displayName',
+          'email',
+          'allowedCategories',
+          'createdAt',
+          'createdByUid'
+        ]) &&
+        data.role == 'admin' &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 100 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        data.allowedCategories is list &&
+        data.allowedCategories.size() <= 20 &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('createdByUid' in data) || data.createdByUid == request.auth.uid);
+    }
+
+    // ===============================================================
+    // Rules Definition
+    // ===============================================================
+
+    // 1. User Roles
+    match /roles/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || isOwner());
+      // Phase 11 (Team page): the owner manages ADMIN roles of other people only.
+      allow create: if isOwner() && request.auth.uid != uid && isValidAdminRole(request.resource.data);
+      allow update: if isOwner() && request.auth.uid != uid
+        && resource.data.role == 'admin' && isValidAdminRole(request.resource.data);
+      allow delete: if isOwner() && request.auth.uid != uid && resource.data.role == 'admin';
+    }
+
+    // 2. Department Worker Roster
+    match /worker_roster/{categoryName} {
+      allow read: if isOwner() || (isStaff() && inMyCategories(categoryName));
+      allow create, update: if isOwner() && isValidWorkerRoster(request.resource.data, categoryName);
+      allow delete: if false; // Protect categories from accidental deletion
+    }
+
+    // 3. Default Wages & Loan Configuration (Owner only)
+    match /default_wages/{wageId} {
+      allow read: if isOwner();
+      allow create, update: if isOwner() && isValidDefaultWage(request.resource.data, wageId);
+      allow delete: if isOwner();
+    }
+
+    // 4. Monthly Payroll Records (Owner only)
+    // Legacy payroll_records documents have auto-generated IDs, so the deterministic
+    // ID check applies only to create, keeping existing legacy documents readable and updatable.
+    match /payroll_records/{recordId} {
+      allow read: if isOwner();
+      allow create: if isOwner() && isValidPayrollRecord(request.resource.data)
+        && recordId == request.resource.data.workerName + '__' + request.resource.data.recordMonth;
+      allow update: if isOwner() && isValidPayrollRecordUpdate(request.resource.data);
+      allow delete: if isOwner();
+    }
+
+    // 5. Admin Monthly Inputs
+    match /payroll_inputs/{inputId} {
+      allow get: if isOwner() || (isStaff() && (resource == null || resource.data.submittedByUid == request.auth.uid));
+      allow list: if isOwner() || (isStaff() && resource.data.submittedByUid == request.auth.uid);
+      allow create: if canUseCategory(request.resource.data.workerType)
+        && isValidPayrollInput(request.resource.data)
+        && inputId == request.resource.data.workerName + '__' + request.resource.data.recordMonth
+        && request.resource.data.status == 'pending'
+        && request.resource.data.submittedByUid == request.auth.uid;
+      allow update: if isOwner() ||
+        (isStaff() && resource.data.submittedByUid == request.auth.uid
+          && inMyCategories(resource.data.workerType)
+          && resource.data.status == 'pending'
+          && request.resource.data.status == 'pending'
+          && request.resource.data.workerName == resource.data.workerName
+          && request.resource.data.workerType == resource.data.workerType
+          && request.resource.data.recordMonth == resource.data.recordMonth
+          && request.resource.data.submittedByUid == resource.data.submittedByUid
+          && isValidPayrollInput(request.resource.data));
+      allow delete: if isOwner() ||
+        (isStaff() && resource.data.submittedByUid == request.auth.uid
+          && inMyCategories(resource.data.workerType)
+          && resource.data.status == 'pending');
+    }
+
+    // ===============================================================
+    // Default Deny Root Rule
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

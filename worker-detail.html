@@ -97,22 +97,26 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
 
-<body class="bg-base text-fg font-sans antialiased text-left">
-  <!-- Glowing background elements -->
-  <div class="pointer-events-none fixed -top-32 left-1/4 h-96 w-96 rounded-full bg-brand/10 blur-3xl no-print"></div>
+<body class="hidden min-h-screen bg-base text-fg font-sans antialiased text-left relative overflow-x-hidden selection:bg-brand/30">
+  <!-- Dynamic Liquid Glass Mesh Blobs -->
+  <div class="pointer-events-none fixed inset-0 overflow-hidden -z-0 no-print" aria-hidden="true">
+    <div class="liquid-blob-1 pointer-events-none fixed -top-40 -left-20 h-[34rem] w-[34rem] rounded-full bg-gradient-to-tr from-brand-solid/25 via-purple-600/20 to-brand/10 blur-[95px]"></div>
+    <div class="liquid-blob-2 pointer-events-none fixed -bottom-48 -right-20 h-[38rem] w-[38rem] rounded-full bg-gradient-to-br from-cyan-500/20 via-emerald-500/15 to-brand-solid/15 blur-[100px]"></div>
+    <div class="liquid-blob-3 pointer-events-none fixed top-1/2 left-1/3 h-88 w-88 rounded-full bg-gradient-to-tr from-rose-500/15 to-amber-500/15 blur-[95px]"></div>
+  </div>
 
   <!-- Centered UI Wrapper -->
-  <div class="flex min-h-screen flex-col items-center justify-center p-4 sm:p-8">
+  <div class="flex min-h-screen flex-col items-center justify-center p-4 sm:p-8 relative z-10">
     <div class="relative z-10 w-full max-w-2xl space-y-4">
       
       <div class="no-print flex flex-wrap items-center justify-between gap-3">
-        <a id="returnBtn" href="payroll.html" class="group inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-brand transition-opacity hover:opacity-80">
-          <svg class="h-4 w-4 transition-transform group-hover:-translate-x-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+        <a id="returnBtn" href="payroll.html" class="group inline-flex items-center gap-2 rounded-xl border border-line/60 bg-panel/60 px-3.5 py-2 text-xs font-semibold text-fg-soft backdrop-blur-md transition-all hover:border-brand/50 hover:bg-panel hover:text-brand hover:shadow-md">
+          <svg class="h-4 w-4 transition-transform group-hover:-translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
           Return to Dashboard
         </a>
         <div class="flex items-center gap-2.5">
-          <button type="button" id="editRecordBtn" class="btn btn-warn hidden !px-3.5 !py-2 !text-[11px]"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 012.828 0L19.5 5.5a2 2 0 010 2.828l-8.5 8.5H8v-2.5l8.586-8.586z"/></svg> Edit</button>
-          <button type="button" id="downloadPdfBtn" class="btn btn-success !px-4 !py-2 !text-[11px]"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg> <span id="downloadBtnText">Download Image</span></button>
+          <button type="button" id="editRecordBtn" class="btn btn-warn hidden !px-3.5 !py-2 !text-[11px] shadow-sm"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 012.828 0L19.5 5.5a2 2 0 010 2.828l-8.5 8.5H8v-2.5l8.586-8.586z"/></svg> Edit</button>
+          <button type="button" id="downloadPdfBtn" class="btn btn-success !px-4 !py-2 !text-[11px] shadow-sm"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg> <span id="downloadBtnText">Download Image</span></button>
           <button type="button" id="themeToggleBtn" aria-label="Toggle colour theme" class="btn btn-ghost !p-2.5">
             <svg id="themeIconSun" class="hidden h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
             <svg id="themeIconMoon" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
@@ -120,40 +124,63 @@
         </div>
       </div>
 
-      <div id="payslipContent" class="payslip-card glass space-y-6 rounded-2xl border border-line p-6 shadow-2xl sm:p-8">
-        <div class="flex items-start justify-between gap-4 border-b border-line pb-5">
-          <div class="min-w-0 space-y-1"><span class="text-[10px] font-black uppercase tracking-widest text-brand">Payslip / Slip Gaji</span><h1 id="workerNameDisplay" class="truncate text-2xl font-extrabold tracking-tight text-fg">Employee Name</h1><p id="workerTypeDisplay" class="text-xs font-semibold text-muted">Role / Category</p></div>
-          <div class="shrink-0 text-right space-y-1"><span class="block text-[10px] font-extrabold uppercase tracking-wider text-muted">Payroll Period</span><span id="periodDisplay" class="font-mono text-sm font-extrabold text-brand">Month Year</span></div>
+      <div id="payslipContent" class="payslip-card glass glow-brand space-y-6 rounded-3xl p-6 shadow-2xl sm:p-8">
+        <div class="flex items-start justify-between gap-4 border-b border-line/70 pb-5">
+          <div class="min-w-0 space-y-1.5">
+            <div class="inline-flex items-center gap-1.5 rounded-full border border-brand/30 bg-brand/10 px-2.5 py-0.5 text-[9px] font-black uppercase tracking-widest text-brand">
+              <span class="h-1.5 w-1.5 rounded-full bg-brand animate-pulse"></span>
+              Payslip / Slip Gaji
+            </div>
+            <h1 id="workerNameDisplay" class="truncate text-2xl font-black tracking-tight text-fg sm:text-3xl">Employee Name</h1>
+            <p id="workerTypeDisplay" class="text-xs font-semibold text-muted">Role / Category</p>
+          </div>
+          <div class="shrink-0 text-right space-y-1">
+            <span class="block text-[10px] font-extrabold uppercase tracking-wider text-muted">Payroll Period</span>
+            <span id="periodDisplay" class="inline-block rounded-xl border border-line bg-inset/60 px-3 py-1 font-mono text-xs sm:text-sm font-extrabold text-brand shadow-inner">Month Year</span>
+          </div>
         </div>
-        <div id="metricsSummaryBox" class="space-y-1 rounded-xl border border-line bg-inset/70 p-4"><span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Work Metrics / Performance Summary</span><p id="metricsText" class="font-mono text-xs font-semibold text-fg">—</p></div>
-        <div class="space-y-2">
-          <h3 class="border-b border-line pb-1.5 text-[11px] font-extrabold uppercase tracking-wider text-muted">Compensation Breakdown</h3>
-          <div class="divide-y divide-line/60 text-xs">
-            <div id="gajiPokokRow" class="flex items-center justify-between py-2.5"><span class="font-medium text-fg-soft">Gaji Pokok (Base Salary)</span><span id="gajiPokokDisplay" class="font-mono font-bold text-fg">Rp 0</span></div>
-            <div id="uangMakanRow" class="flex items-center justify-between py-2.5"><span class="font-medium text-fg-soft">Uang Makan (Meal Allowance)</span><span id="uangMakanDisplay" class="font-mono font-bold text-fg">Rp 0</span></div>
-            <div id="kerajinanRow" class="flex items-center justify-between py-2.5"><span class="flex items-center gap-2"><span class="font-medium text-fg-soft">Bonus Kerajinan (Punctuality)</span><span id="kerajinanBadge" class="rounded px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider">—</span></span><span id="kerajinanDisplay" class="font-mono font-bold text-success">+Rp 0</span></div>
-            <div id="insentifRow" class="flex items-center justify-between py-2.5"><span class="font-medium text-fg-soft">Insentif (Incentive)</span><span id="insentifDisplay" class="font-mono font-bold text-fg">Rp 0</span></div>
+
+        <div id="metricsSummaryBox" class="space-y-1 rounded-2xl border border-line/70 bg-inset/50 p-4 backdrop-blur-sm">
+          <span class="text-[10px] font-extrabold uppercase tracking-wider text-muted">Work Metrics / Performance Summary</span>
+          <p id="metricsText" class="font-mono text-xs font-semibold text-fg">—</p>
+        </div>
+
+        <div class="space-y-3">
+          <h3 class="border-b border-line/70 pb-2 text-[11px] font-extrabold uppercase tracking-wider text-muted">Compensation Breakdown</h3>
+          <div class="divide-y divide-line/40 text-xs font-medium">
+            <div id="gajiPokokRow" class="flex items-center justify-between py-2.5 transition-colors hover:bg-white/[0.02] px-2 rounded-lg"><span class="text-fg-soft">Gaji Pokok (Base Salary)</span><span id="gajiPokokDisplay" class="font-mono font-bold text-fg">Rp 0</span></div>
+            <div id="uangMakanRow" class="flex items-center justify-between py-2.5 transition-colors hover:bg-white/[0.02] px-2 rounded-lg"><span class="text-fg-soft">Uang Makan (Meal Allowance)</span><span id="uangMakanDisplay" class="font-mono font-bold text-fg">Rp 0</span></div>
+            <div id="kerajinanRow" class="flex items-center justify-between py-2.5 transition-colors hover:bg-white/[0.02] px-2 rounded-lg"><span class="flex items-center gap-2"><span class="text-fg-soft">Bonus Kerajinan (Punctuality)</span><span id="kerajinanBadge" class="rounded px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider">—</span></span><span id="kerajinanDisplay" class="font-mono font-bold text-success">+Rp 0</span></div>
+            <div id="insentifRow" class="flex items-center justify-between py-2.5 transition-colors hover:bg-white/[0.02] px-2 rounded-lg"><span class="text-fg-soft">Insentif (Incentive)</span><span id="insentifDisplay" class="font-mono font-bold text-fg">Rp 0</span></div>
             
-            <div id="bonusPasangRow" class="hidden items-center justify-between py-2.5"><span id="bonusPasangLabel" class="font-medium text-fg-soft">Bonus Pasang</span><span id="bonusPasangDisplay" class="font-mono font-bold text-success">+Rp 0</span></div>
-            <div id="bonusServisRow" class="hidden items-center justify-between py-2.5"><span id="bonusServisLabel" class="font-medium text-fg-soft">Bonus Servis / Cek</span><span id="bonusServisDisplay" class="font-mono font-bold text-success">+Rp 0</span></div>
+            <div id="bonusPasangRow" class="hidden items-center justify-between py-2.5 transition-colors hover:bg-white/[0.02] px-2 rounded-lg"><span id="bonusPasangLabel" class="text-fg-soft">Bonus Pasang</span><span id="bonusPasangDisplay" class="font-mono font-bold text-success">+Rp 0</span></div>
+            <div id="bonusServisRow" class="hidden items-center justify-between py-2.5 transition-colors hover:bg-white/[0.02] px-2 rounded-lg"><span id="bonusServisLabel" class="text-fg-soft">Bonus Servis / Cek</span><span id="bonusServisDisplay" class="font-mono font-bold text-success">+Rp 0</span></div>
             
-            <div id="variableBonusRow" class="flex items-center justify-between py-2.5"><span id="variableBonusLabel" class="font-medium text-fg-soft">Komisi / Performance Bonus</span><span id="variableBonusDisplay" class="font-mono font-bold text-success">+Rp 0</span></div>
-            <div id="cleaningAllowanceRow" class="hidden items-center justify-between py-2.5"><span class="font-medium text-fg-soft">Cleaning Service Allowance</span><span class="font-mono font-bold text-success">+Rp 1.000.000</span></div>
-            <div id="potonganKasbonRow" class="hidden -mx-2 items-center justify-between rounded-lg border border-danger/30 bg-danger/10 px-2 py-2.5">
+            <div id="variableBonusRow" class="flex items-center justify-between py-2.5 transition-colors hover:bg-white/[0.02] px-2 rounded-lg"><span id="variableBonusLabel" class="text-fg-soft">Komisi / Performance Bonus</span><span id="variableBonusDisplay" class="font-mono font-bold text-success">+Rp 0</span></div>
+            <div id="cleaningAllowanceRow" class="hidden items-center justify-between py-2.5 transition-colors hover:bg-white/[0.02] px-2 rounded-lg"><span class="text-fg-soft">Cleaning Service Allowance</span><span class="font-mono font-bold text-success">+Rp 1.000.000</span></div>
+            
+            <div id="potonganKasbonRow" class="hidden -mx-2 items-center justify-between rounded-xl border border-danger/30 bg-danger/10 px-3 py-2.5 my-1 backdrop-blur-sm">
               <div><span class="block font-semibold text-danger">Potongan Kasbon (Loan Deduction)</span><span id="sisaKasbonSubtext" class="text-[10px] text-muted">Remaining loan: Rp 0</span></div>
               <span id="potonganKasbonDisplay" class="font-mono font-bold text-danger">-Rp 0</span>
             </div>
-            <div id="kasbonKantorRow" class="hidden -mx-2 items-center justify-between rounded-lg border border-danger/40 bg-danger/15 px-2 py-2.5">
+            <div id="kasbonKantorRow" class="hidden -mx-2 items-center justify-between rounded-xl border border-danger/40 bg-danger/15 px-3 py-2.5 my-1 backdrop-blur-sm">
               <div><span class="block font-semibold text-danger">Kasbon Kantor (One-time)</span><span class="text-[10px] text-muted">Resets next period</span></div>
               <span id="kasbonKantorDisplay" class="font-mono font-bold text-danger">-Rp 0</span>
             </div>
           </div>
         </div>
-        <div class="flex items-center justify-between rounded-xl border border-success/40 bg-gradient-to-r from-success/15 via-transparent to-success/15 p-5">
-          <div><span class="block text-[10px] font-extrabold uppercase tracking-widest text-success">THP / Gaji Bersih Diterima</span><span class="text-[11px] text-muted">Total Net Take Home Pay</span></div>
-          <span id="totalWageDisplay" class="font-mono text-2xl font-black tracking-tight text-success">Rp 0</span>
+
+        <div class="relative overflow-hidden rounded-2xl border border-success/40 bg-gradient-to-r from-success/20 via-brand/10 to-success/15 p-5 shadow-lg backdrop-blur-md">
+          <div class="relative z-10 flex items-center justify-between">
+            <div>
+              <span class="block text-[10px] font-black uppercase tracking-widest text-success">THP / Gaji Bersih Diterima</span>
+              <span class="text-[11px] text-fg-soft font-medium">Total Net Take Home Pay</span>
+            </div>
+            <span id="totalWageDisplay" class="font-mono text-2xl sm:text-3xl font-black tracking-tight text-success drop-shadow-sm">Rp 0</span>
+          </div>
         </div>
-        <div class="flex justify-end border-t border-line pt-3 text-[10px] text-dim">Generated: <span id="dateDisplay" class="ml-1 font-mono text-muted">—</span></div>
+
+        <div class="flex justify-end border-t border-line/60 pt-3 text-[10px] text-dim">Generated: <span id="dateDisplay" class="ml-1 font-mono text-muted">—</span></div>
       </div>
     </div>
   </div>
@@ -183,14 +210,14 @@
 
   <div id="pdfStatus" class="no-print"><span class="dot"></span><span>Building Payslip Image…</span></div>
 
-  <div id="editModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-base/80 p-4 backdrop-blur-md">
-    <div class="glass max-h-[90vh] w-full max-w-lg space-y-5 overflow-y-auto rounded-2xl border border-warn/40 p-6 shadow-2xl">
-      <div class="flex items-start justify-between border-b border-line pb-3">
+  <div id="editModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4 backdrop-blur-md">
+    <div class="glass glow-warn max-h-[90vh] w-full max-w-lg space-y-5 overflow-y-auto rounded-3xl border border-warn/40 p-6 sm:p-7 shadow-2xl">
+      <div class="flex items-start justify-between border-b border-line/70 pb-3">
         <div><h3 class="text-base font-bold text-warn">Edit Payslip Record</h3><p class="text-xs text-muted">Modify the record identity, wages, or monthly metrics.</p></div>
-        <button type="button" id="closeEditModalBtn" aria-label="Close" class="p-1 text-muted transition-colors hover:text-fg"><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
+        <button type="button" id="closeEditModalBtn" aria-label="Close" class="p-1.5 rounded-lg text-muted transition-colors hover:bg-panel hover:text-fg"><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
       </div>
       <form id="editForm" class="space-y-4" novalidate>
-        <div class="space-y-3 rounded-xl border border-warn/30 bg-warn/5 p-4">
+        <div class="space-y-3 rounded-2xl border border-warn/30 bg-warn/5 p-4 backdrop-blur-sm">
           <div class="flex items-center justify-between"><span class="block text-[10px] font-bold uppercase tracking-wider text-warn">Record Identity</span><span class="text-[9px] text-dim">Roster is updated globally</span></div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div><label for="editWorkerName" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Worker Name</label><input type="text" id="editWorkerName" required class="field" /></div>
@@ -217,7 +244,7 @@
           <label for="editKerajinanBonus" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Bonus Kerajinan</label>
           <select id="editKerajinanBonus" class="field"><option value="true">Eligible (+Rp 300.000)</option><option value="false">Ineligible</option></select>
         </div>
-        <div id="editDynamicMetrics" class="space-y-4 border-t border-line pt-4"></div>
+        <div id="editDynamicMetrics" class="space-y-4 border-t border-line/70 pt-4"></div>
         <div class="flex justify-end gap-3 pt-2">
           <button type="button" id="cancelEditBtn" class="btn btn-ghost">Cancel</button>
           <button type="submit" class="btn btn-warn">Save Changes</button>
@@ -229,11 +256,11 @@
   <div id="toastHost" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { getFirestore, doc, updateDoc, setDoc, getDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { doc, updateDoc, setDoc, getDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { db, requireRole } from "./firebase-init.js";
 
-    const firebaseConfig = { apiKey: "AIzaSyCID8HBa-82SOKDrJ5-7FfBpHanUyPgISs", authDomain: "payroll-tracker-55409.firebaseapp.com", projectId: "payroll-tracker-55409", storageBucket: "payroll-tracker-55409.firebasestorage.app", messagingSenderId: "336268687896", appId: "1:336268687896:web:666719cdb5ce72db27616d" };
-    const db = getFirestore(initializeApp(firebaseConfig));
+    const { role } = await requireRole(['owner']);
+    document.body.classList.remove('hidden');
 
     const $ = (id) => document.getElementById(id); const nf = new Intl.NumberFormat('en-US');
     const formatMoney = (v) => { const digits = String(v ?? '').replace(/\D/g, ''); return digits ? nf.format(Number(digits)) : ''; };
@@ -263,15 +290,11 @@
     (function fillCategorySelects() { const sel = $('editWorkerCategory'); if (!sel) return; sel.replaceChildren(); CATEGORIES.forEach((c) => sel.appendChild(new Option(c, c))); })();
 
     let data = null;
-    try { data = JSON.parse(localStorage.getItem('selectedWorker')); } catch (_err) { /* ignore */ }
-    const activeUser = sessionStorage.getItem('activePayrollUser');
+    try { data = JSON.parse(sessionStorage.getItem('selectedWorker')); } catch (_err) { /* ignore */ }
     const returnBtn  = $('returnBtn'), editBtn = $('editRecordBtn');
 
-    if (returnBtn) {
-      if (activeUser === 'Thusen') returnBtn.href = 'payroll.html?user=Thusen';
-      else if (data?.workerType && activeUser) returnBtn.href = `payroll.html?type=${encodeURIComponent(data.workerType)}&user=${encodeURIComponent(activeUser)}`;
-    }
-    if (activeUser === 'Thusen') editBtn.classList.remove('hidden');
+    if (returnBtn) returnBtn.href = 'payroll.html';
+    if (role === 'owner') editBtn.classList.remove('hidden');
 
     function parseYm(ym) {
       if (!ym) return null;
@@ -605,7 +628,7 @@
       if (!data) return; editBtn.disabled = true;
       try {
         const recordSnap = data.id ? await getDoc(doc(db, 'payroll_records', data.id)) : null;
-        if (recordSnap?.exists()) { data = { ...data, ...recordSnap.data(), id: data.id }; localStorage.setItem('selectedWorker', JSON.stringify(data)); }
+        if (recordSnap?.exists()) { data = { ...data, ...recordSnap.data(), id: data.id }; sessionStorage.setItem('selectedWorker', JSON.stringify(data)); }
       } catch (_err) { /* ignore */ } finally { editBtn.disabled = false; }
       populateEditForm(data); openModal();
     });
@@ -729,11 +752,8 @@
         }
 
         data = { ...data, workerName: newWorkerName, workerType: newWorkerCategory, recordMonth: newRecordMonth, defaultGajiPokok: newGajiPokok, uangMakan: newUangMakan, insentif: newInsentif, kasbonLama: newKasbonLama, potonganKasbon: newPotongan, kasbonKantor: newKasbonKantor, hasKerajinanBonus: newKerajinan, isLombok: lombokTarget, metrics: newMetrics, sisaKasbon: Math.max(0, newKasbonLama - newPotongan) };
-        localStorage.setItem('selectedWorker', JSON.stringify(data)); renderPayslipView(data);
-        if (returnBtn && activeUser) {
-          if (activeUser === 'Thusen') returnBtn.href = 'payroll.html?user=Thusen';
-          else returnBtn.href = `payroll.html?type=${encodeURIComponent(newWorkerCategory)}&user=${encodeURIComponent(activeUser)}`;
-        }
+        sessionStorage.setItem('selectedWorker', JSON.stringify(data)); renderPayslipView(data);
+        if (returnBtn) returnBtn.href = 'payroll.html';
 
         const changes = [];
         if (oldName !== newWorkerName) changes.push(`renamed to "${newWorkerName}"`);

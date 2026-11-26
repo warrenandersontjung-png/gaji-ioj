@@ -1,0 +1,11 @@
+node_modules/
+firestore-debug.log
+ui-debug.log
+backup.html
+payroll-backup-*.json
+.DS_Store
+docs/
+PAYROLL_RULES.md
+.DS_Store
+docs/
+PAYROLL_RULES.md
