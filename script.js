@@ -7,9 +7,9 @@ import {
   query, where, getDocs, orderBy, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { db, requireRole, logout } from "./firebase-init.js";
+import { CATEGORIES } from "./categories.js";
 
 /* --------------------------------------------------------------- constants */
-const CATEGORIES = ["Admin GPS", "Finance HPZ", "Finance VNS", "Admin HPZ", "Team comm", "Sales HPZ", "Gudang", "Driver", "Mekanik HPZ", "Mekanik GPS", "Mekanik CCTV", "Helper"];
 const BONUS_KERAJINAN    = 300_000;
 const CLEANING_ALLOWANCE = 1_000_000;
 const RATES = { gpsUnit: 5_000, gpsInstall: 25_000, gpsCheck: 15_000, cctvInstall: 25_000, cctvService: 15_000, salesCommission: 0.01 };

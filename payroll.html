@@ -65,6 +65,7 @@
           <span>Exit Session</span>
         </button>
         <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-fg">Payroll &amp; Performance Suite</h1>
+        <a id="teamPageLink" href="team.html" class="hidden text-xs font-semibold text-brand transition-colors hover:text-fg">Team</a>
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
@@ -397,6 +398,27 @@
 
   <div id="toastHost" aria-live="polite" aria-atomic="true"></div>
 
+  <script type="module">
+    import { auth, getRole } from './firebase-init.js';
+    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+
+    const teamPageLink = document.getElementById('teamPageLink');
+    onAuthStateChanged(auth, async (user) => {
+      if (!teamPageLink) return;
+      if (!user) {
+        teamPageLink.remove();
+        return;
+      }
+      try {
+        const role = await getRole(user);
+        if (role?.role === 'owner') teamPageLink.classList.remove('hidden');
+        else teamPageLink.remove();
+      } catch (error) {
+        teamPageLink.remove();
+        console.error('Could not verify access to the Team link.', error);
+      }
+    });
+  </script>
   <script type="module" src="script.js"></script>
 </body>
 </html>

@@ -36,18 +36,12 @@
     <header class="text-center space-y-1"><h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-fg">Payroll Portal</h1></header>
     <form id="loginForm" class="space-y-5">
       <div class="space-y-1.5">
-        <label for="loginUser" class="block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Select User</label>
-        <select id="loginUser" required autocomplete="username" class="field text-sm">
-          <option value="" disabled selected>— Select Your Name —</option>
-          <option value="Christy">Christy (Admin)</option>
-          <option value="Ayu">Ayu (Admin)</option>
-          <option value="Thusen">Mr. Thusen (Owner)</option>
-        </select>
+        <label for="loginEmail" class="block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Email</label>
+        <input type="email" id="loginEmail" required autocomplete="username" class="field text-sm" />
       </div>
-      <div id="passwordSection" class="hidden space-y-4 pt-1 transition-all duration-300">
+      <div id="passwordSection" class="space-y-4 pt-1 transition-all duration-300">
         <div class="flex items-center justify-between border-t border-line/60 pt-4">
           <label for="password" class="block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Password</label>
-          <span id="userBadgePrompt" class="text-xs font-bold text-brand"></span>
         </div>
         <input type="password" id="password" required minlength="10" autocomplete="current-password" class="field text-sm" />
         <p id="loginError" role="alert" class="hidden rounded-xl border border-danger/40 bg-danger/10 px-4 py-2 text-center text-xs font-semibold text-danger"></p>
@@ -61,7 +55,6 @@
     import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
     const $ = (id) => document.getElementById(id);
-    const STAFF_EMAILS = { Christy: 'REPLACE_ME', Ayu: 'REPLACE_ME', Thusen: 'thusen565@gmail.com' };
     const THEME_KEY = 'payrollTheme';
     function applyTheme(theme) {
       const light = theme === 'light'; document.documentElement.classList.toggle('light', light);
@@ -74,21 +67,13 @@
       try { localStorage.setItem(THEME_KEY, next); } catch (_) { } applyTheme(next);
     });
 
-    const loginUserSelect = $('loginUser'); const passwordSection = $('passwordSection');
-    const userBadgePrompt = $('userBadgePrompt'); const passwordInput = $('password');
+    const loginEmailInput = $('loginEmail'); const passwordInput = $('password');
     const loginError = $('loginError'); const loginForm = $('loginForm'); const signInBtn = $('signInBtn');
     function showLoginError(message) { loginError.textContent = message; loginError.classList.remove('hidden'); }
 
-    loginUserSelect.addEventListener('change', () => {
-      const selectedUser = loginUserSelect.value;
-      if (!selectedUser) { passwordSection.classList.add('hidden'); return; }
-      userBadgePrompt.textContent = selectedUser === 'Thusen' ? 'Mr. Thusen (Owner)' : `${selectedUser} (Admin)`;
-      passwordSection.classList.remove('hidden'); loginError.classList.add('hidden'); passwordInput.value = ''; passwordInput.focus();
-    });
-
     loginForm.addEventListener('submit', async (event) => {
       event.preventDefault();
-      const email = STAFF_EMAILS[loginUserSelect.value];
+      const email = loginEmailInput.value.trim();
       if (!email) return;
       signInBtn.disabled = true; loginError.classList.add('hidden');
       try {

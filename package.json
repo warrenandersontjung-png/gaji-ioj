@@ -3,10 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:rules": "firebase emulators:exec --only firestore \"node --test tests/rules.test.js\""
+    "test:rules": "firebase emulators:exec --only firestore \"node --test tests/rules.test.js\"",
+    "test:flows": "firebase emulators:exec --only auth,firestore \"node --test tests/flows.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "10.8.0",
     "firebase-tools": "^13.0.0"
   }
 }

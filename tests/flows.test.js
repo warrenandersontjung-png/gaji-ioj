@@ -1,0 +1,458 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds
+} from '@firebase/rules-unit-testing';
+import {
+  createUserWithEmailAndPassword,
+  connectAuthEmulator,
+  deleteUser,
+  getAuth,
+  signInWithEmailAndPassword,
+  signOut
+} from 'firebase/auth';
+import { deleteApp, getApp, getApps, initializeApp } from 'firebase/app';
+import {
+  collection,
+  connectFirestoreEmulator,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  getFirestore,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where
+} from 'firebase/firestore';
+
+const PROJECT_ID = 'payroll-tracker-55409';
+const HOST = '127.0.0.1';
+const AUTH_PORT = 9099;
+const FIRESTORE_PORT = 8080;
+const FIREBASE_CONFIG = {
+  apiKey: 'emulator-test-api-key',
+  authDomain: `${PROJECT_ID}.firebaseapp.com`,
+  projectId: PROJECT_ID,
+  appId: '1:1234567890:web:flow-tests'
+};
+const TEST_MONTH = '2026-11';
+const WAGE_WORKER = 'ZZ Test Worker';
+const NO_WAGE_WORKER = 'ZZ No Wage Worker';
+const DRIVER_WORKER = 'ZZ Driver Worker';
+const OUTSIDE_WORKER = 'ZZ Outside Worker';
+
+let testEnv;
+let apps = [];
+let fixture;
+
+function generatedPassword() {
+  return randomBytes(32).toString('base64url');
+}
+
+function createClient(name = '[DEFAULT]') {
+  const app = name === '[DEFAULT]'
+    ? initializeApp(FIREBASE_CONFIG)
+    : initializeApp(FIREBASE_CONFIG, name);
+  const auth = getAuth(app);
+  connectAuthEmulator(auth, `http://${HOST}:${AUTH_PORT}`, { disableWarnings: true });
+  const db = getFirestore(app);
+  connectFirestoreEmulator(db, HOST, FIRESTORE_PORT);
+  apps.push(app);
+  return { app, auth, db };
+}
+
+async function createFixture() {
+  await testEnv.clearFirestore();
+  const owner = createClient();
+  const ownerEmail = `owner-${randomUUID()}@example.test`;
+  const ownerPassword = generatedPassword();
+  const ownerCredential = await createUserWithEmailAndPassword(owner.auth, ownerEmail, ownerPassword);
+  const ownerUid = ownerCredential.user.uid;
+  await signOut(owner.auth);
+
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'roles', ownerUid), {
+      role: 'owner',
+      displayName: 'Owner'
+    });
+    await setDoc(doc(db, 'default_wages', WAGE_WORKER), {
+      workerName: WAGE_WORKER,
+      defaultGajiPokok: 1000000,
+      insentif: 300000,
+      uangMakan: 200000,
+      kasbonLama: 100000,
+      potonganKasbon: 40000,
+      kasbonKantor: 0,
+      updatedAt: serverTimestamp()
+    });
+    await setDoc(doc(db, 'worker_roster', 'Gudang'), {
+      category: 'Gudang',
+      workers: [WAGE_WORKER]
+    });
+    await setDoc(doc(db, 'worker_roster', 'Driver'), {
+      category: 'Driver',
+      workers: [DRIVER_WORKER]
+    });
+  });
+
+  await signInWithEmailAndPassword(owner.auth, ownerEmail, ownerPassword);
+  return { owner, ownerEmail, ownerPassword, ownerUid };
+}
+
+async function createAdmin({ email = `admin-${randomUUID()}@example.test`, displayName = 'Flow Admin', allowedCategories = ['Gudang'] } = {}) {
+  const secondaryAuth = getUserCreatorAuth();
+  const password = generatedPassword();
+  let newUser;
+
+  try {
+    const credential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+    newUser = credential.user;
+    await setDoc(doc(fixture.owner.db, 'roles', newUser.uid), {
+      role: 'admin',
+      displayName,
+      email,
+      allowedCategories,
+      createdAt: serverTimestamp(),
+      createdByUid: fixture.ownerUid
+    });
+  } catch (error) {
+    if (newUser) await deleteUser(newUser);
+    throw error;
+  } finally {
+    await signOut(secondaryAuth);
+  }
+
+  return { uid: newUser.uid, email, password, displayName };
+}
+
+function getUserCreatorAuth() {
+  const creatorApp = getApps().some((app) => app.name === 'user-creator')
+    ? getApp('user-creator')
+    : initializeApp(FIREBASE_CONFIG, 'user-creator');
+  if (!apps.includes(creatorApp)) {
+    apps.push(creatorApp);
+    connectAuthEmulator(getAuth(creatorApp), `http://${HOST}:${AUTH_PORT}`, { disableWarnings: true });
+  }
+  return getAuth(creatorApp);
+}
+
+function signInAdmin(admin, appName = `admin-${randomUUID()}`) {
+  const client = createClient(appName);
+  return signInWithEmailAndPassword(client.auth, admin.email, admin.password)
+    .then((credential) => ({ ...client, user: credential.user }));
+}
+
+function makeInputPayload({ workerName, workerType, submittedByUid, submittedByName, kasbonKantor = 0 }) {
+  return {
+    workerName,
+    workerType,
+    recordMonth: TEST_MONTH,
+    hasKerajinanBonus: true,
+    kasbonKantor,
+    metrics: {},
+    status: 'pending',
+    submittedByUid,
+    submittedByName,
+    timestamp: serverTimestamp()
+  };
+}
+
+async function submitAdminInput(db, { workerName, workerType, admin }) {
+  const inputId = `${workerName}__${TEST_MONTH}`;
+  await runTransaction(db, async (transaction) => {
+    const inputRef = doc(db, 'payroll_inputs', inputId);
+    const inputSnap = await transaction.get(inputRef);
+    if (inputSnap.exists()) {
+      const error = new Error('DUPLICATE_INPUT');
+      error.code = 'duplicate-input';
+      throw error;
+    }
+    transaction.set(inputRef, makeInputPayload({
+      workerName,
+      workerType,
+      submittedByUid: admin.uid,
+      submittedByName: admin.displayName,
+      kasbonKantor: 25000
+    }));
+  });
+  return `${workerName}__${TEST_MONTH}`;
+}
+
+async function finalizePendingInput(db, inputId) {
+  await runTransaction(db, async (transaction) => {
+    const inputRef = doc(db, 'payroll_inputs', inputId);
+    const inputSnap = await transaction.get(inputRef);
+    if (!inputSnap.exists() || inputSnap.data().status !== 'pending') {
+      const error = new Error('INPUT_NOT_PENDING');
+      error.code = 'input-not-pending';
+      throw error;
+    }
+
+    const inputData = inputSnap.data();
+    const recordRef = doc(db, 'payroll_records', inputId);
+    const wageRef = doc(db, 'default_wages', inputData.workerName);
+    const recordSnap = await transaction.get(recordRef);
+    const wageSnap = await transaction.get(wageRef);
+    if (recordSnap.exists()) {
+      const error = new Error('DUPLICATE_RECORD');
+      error.code = 'duplicate-record';
+      throw error;
+    }
+
+    const cfg = wageSnap.exists() ? wageSnap.data() : {};
+    const kasbonLama = cfg.kasbonLama || 0;
+    const setting = cfg.potonganKasbon || 0;
+    const potongan = kasbonLama > 0 && setting > 0 ? Math.min(setting, kasbonLama) : 0;
+    const sisaKasbon = Math.max(0, kasbonLama - potongan);
+
+    transaction.set(recordRef, {
+      workerName: inputData.workerName,
+      workerType: inputData.workerType,
+      recordMonth: inputData.recordMonth,
+      hasKerajinanBonus: Boolean(inputData.hasKerajinanBonus),
+      isLombok: false,
+      kasbonKantor: Number(inputData.kasbonKantor) || 0,
+      potonganKasbon: potongan,
+      kasbonLama,
+      defaultGajiPokok: cfg.defaultGajiPokok || 0,
+      uangMakan: cfg.uangMakan || 0,
+      insentif: cfg.insentif || 0,
+      metrics: inputData.metrics || {},
+      submittedBy: inputData.submittedByName || 'Admin',
+      timestamp: serverTimestamp()
+    });
+    transaction.set(wageRef, {
+      kasbonLama: sisaKasbon,
+      kasbonKantor: 0,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+    transaction.update(inputRef, {
+      status: 'finalized',
+      finalizedAt: serverTimestamp(),
+      finalizedRecordId: inputId
+    });
+  });
+}
+
+async function deletePayrollRecord(db, recordId, workerName) {
+  await runTransaction(db, async (transaction) => {
+    const recordRef = doc(db, 'payroll_records', recordId);
+    const wageRef = doc(db, 'default_wages', workerName);
+    const inputRef = doc(db, 'payroll_inputs', recordId);
+    const recordSnap = await transaction.get(recordRef);
+    const wageSnap = await transaction.get(wageRef);
+    const inputSnap = await transaction.get(inputRef);
+    if (!recordSnap.exists()) return;
+
+    const record = recordSnap.data();
+    transaction.delete(recordRef);
+    if (inputSnap.exists()) transaction.delete(inputRef);
+    if (record.potonganKasbon > 0) {
+      const wageCfg = wageSnap.exists() ? wageSnap.data() : {};
+      const currentLama = wageCfg.kasbonLama || 0;
+      transaction.set(wageRef, {
+        kasbonLama: currentLama + record.potonganKasbon,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+    }
+  });
+}
+
+test.before(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules: fs.readFileSync('firestore.rules', 'utf8'),
+      host: HOST,
+      port: FIRESTORE_PORT
+    }
+  });
+});
+
+test.after(async () => {
+  if (testEnv) await testEnv.cleanup();
+});
+
+test.beforeEach(async () => {
+  fixture = await createFixture();
+});
+
+test.afterEach(async () => {
+  await Promise.all(apps.splice(0).map((app) => deleteApp(app)));
+});
+
+test('Team create: owner remains signed in and admin reads only assigned category and own role', async () => {
+  const admin = await createAdmin();
+  assert.equal(fixture.owner.auth.currentUser.uid, fixture.ownerUid);
+
+  const roleSnapshot = await getDoc(doc(fixture.owner.db, 'roles', admin.uid));
+  assert.deepEqual(Object.keys(roleSnapshot.data()).sort(), [
+    'allowedCategories',
+    'createdAt',
+    'createdByUid',
+    'displayName',
+    'email',
+    'role'
+  ]);
+  assert.ok(roleSnapshot.data().createdAt instanceof Timestamp);
+  assert.equal(roleSnapshot.data().createdByUid, fixture.ownerUid);
+
+  const adminClient = await signInAdmin(admin);
+  const ownRole = await assertSucceeds(getDoc(doc(adminClient.db, 'roles', admin.uid)));
+  assert.equal(ownRole.data().role, 'admin');
+  assert.deepEqual(ownRole.data().allowedCategories, ['Gudang']);
+  await assertSucceeds(getDoc(doc(adminClient.db, 'worker_roster', 'Gudang')));
+  await assertFails(getDoc(doc(adminClient.db, 'worker_roster', 'Driver')));
+  await assertFails(getDocs(collection(adminClient.db, 'worker_roster')));
+  await assertFails(getDoc(doc(adminClient.db, 'default_wages', WAGE_WORKER)));
+  await assertFails(getDocs(collection(adminClient.db, 'default_wages')));
+  await assertFails(getDoc(doc(adminClient.db, 'payroll_records', `${WAGE_WORKER}__${TEST_MONTH}`)));
+  await assertFails(getDocs(collection(adminClient.db, 'payroll_records')));
+});
+
+test('Team rollback: rejected role write removes the new Auth account', async () => {
+  const secondaryAuth = getUserCreatorAuth();
+  const email = `rollback-${randomUUID()}@example.test`;
+  const password = generatedPassword();
+  const credential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+
+  await assertFails(setDoc(doc(fixture.owner.db, 'roles', credential.user.uid), {
+    role: 'owner',
+    displayName: 'Rejected owner',
+    email,
+    allowedCategories: ['Gudang'],
+    createdAt: serverTimestamp(),
+    createdByUid: fixture.ownerUid
+  }));
+  await deleteUser(credential.user);
+  await signOut(secondaryAuth);
+
+  const thirdApp = createClient(`rollback-check-${randomUUID()}`);
+  await assert.rejects(signInWithEmailAndPassword(thirdApp.auth, email, password));
+});
+
+test('Team edit and remove: category access changes and role removal revoke access', async () => {
+  const admin = await createAdmin();
+  const adminClient = await signInAdmin(admin);
+
+  await updateDoc(doc(fixture.owner.db, 'roles', admin.uid), {
+    allowedCategories: ['Driver']
+  });
+  const editedRole = await getDoc(doc(adminClient.db, 'roles', admin.uid));
+  assert.deepEqual(editedRole.data().allowedCategories, ['Driver']);
+  await assertSucceeds(getDoc(doc(adminClient.db, 'worker_roster', 'Driver')));
+  await assertFails(getDoc(doc(adminClient.db, 'worker_roster', 'Gudang')));
+
+  await deleteDoc(doc(fixture.owner.db, 'roles', admin.uid));
+  await assertFails(getDoc(doc(adminClient.db, 'worker_roster', 'Driver')));
+  await assertFails(getDoc(doc(adminClient.db, 'default_wages', WAGE_WORKER)));
+});
+
+test('Owner limits: cannot create owner roles or edit/delete own role', async () => {
+  await assertFails(setDoc(doc(fixture.owner.db, 'roles', `new-owner-${randomUUID()}`), {
+    role: 'owner',
+    displayName: 'Rejected owner',
+    allowedCategories: []
+  }));
+  await assertFails(updateDoc(doc(fixture.owner.db, 'roles', fixture.ownerUid), {
+    displayName: 'Changed Owner'
+  }));
+  await assertFails(deleteDoc(doc(fixture.owner.db, 'roles', fixture.ownerUid)));
+});
+
+test('Admin submit: creates pending input once, queries own inputs, and cannot access another admin input or category', async () => {
+  const admin = await createAdmin({ allowedCategories: ['Gudang'] });
+  const otherAdmin = await createAdmin({ allowedCategories: ['Driver'], displayName: 'Other Admin' });
+  const adminClient = await signInAdmin(admin);
+  const otherClient = await signInAdmin(otherAdmin, `other-admin-${randomUUID()}`);
+
+  const inputId = await submitAdminInput(adminClient.db, {
+    workerName: WAGE_WORKER,
+    workerType: 'Gudang',
+    admin
+  });
+  await assert.rejects(
+    submitAdminInput(adminClient.db, { workerName: WAGE_WORKER, workerType: 'Gudang', admin }),
+    (error) => error.code === 'duplicate-input'
+  );
+  const otherInputId = await submitAdminInput(otherClient.db, {
+    workerName: DRIVER_WORKER,
+    workerType: 'Driver',
+    admin: otherAdmin
+  });
+
+  const ownInputs = query(
+    collection(adminClient.db, 'payroll_inputs'),
+    where('recordMonth', '==', TEST_MONTH),
+    where('submittedByUid', '==', admin.uid)
+  );
+  const result = await assertSucceeds(getDocs(ownInputs));
+  assert.deepEqual(result.docs.map((snapshot) => snapshot.id), [inputId]);
+  await assertFails(getDoc(doc(adminClient.db, 'payroll_inputs', otherInputId)));
+  await assertFails(submitAdminInput(adminClient.db, {
+    workerName: OUTSIDE_WORKER,
+    workerType: 'Driver',
+    admin
+  }));
+  await assertSucceeds(deleteDoc(doc(adminClient.db, 'payroll_inputs', inputId)));
+  const deletedInput = await getDoc(doc(adminClient.db, 'payroll_inputs', inputId));
+  assert.equal(deletedInput.exists(), false);
+});
+
+test('Owner finalize and delete: loan is deducted/restored and missing wage config is handled', async () => {
+  const admin = await createAdmin();
+  const adminClient = await signInAdmin(admin);
+  const wageInputId = await submitAdminInput(adminClient.db, {
+    workerName: WAGE_WORKER,
+    workerType: 'Gudang',
+    admin
+  });
+
+  await finalizePendingInput(fixture.owner.db, wageInputId);
+  const recordSnapshot = await getDoc(doc(fixture.owner.db, 'payroll_records', wageInputId));
+  assert.equal(recordSnapshot.data().workerName, WAGE_WORKER);
+  assert.equal(recordSnapshot.data().potonganKasbon, 40000);
+  assert.equal(recordSnapshot.data().kasbonLama, 100000);
+  const reducedWage = await getDoc(doc(fixture.owner.db, 'default_wages', WAGE_WORKER));
+  assert.equal(reducedWage.data().kasbonLama, 60000);
+  assert.equal(reducedWage.data().kasbonKantor, 0);
+  const finalizedInput = await getDoc(doc(fixture.owner.db, 'payroll_inputs', wageInputId));
+  assert.equal(finalizedInput.data().status, 'finalized');
+  assert.equal(finalizedInput.data().finalizedRecordId, wageInputId);
+  await assert.rejects(
+    finalizePendingInput(fixture.owner.db, wageInputId),
+    (error) => error.code === 'input-not-pending'
+  );
+
+  await deletePayrollRecord(fixture.owner.db, wageInputId, WAGE_WORKER);
+  const restoredWage = await getDoc(doc(fixture.owner.db, 'default_wages', WAGE_WORKER));
+  assert.equal(restoredWage.data().kasbonLama, 100000);
+  assert.equal((await getDoc(doc(fixture.owner.db, 'payroll_records', wageInputId))).exists(), false);
+  assert.equal((await getDoc(doc(fixture.owner.db, 'payroll_inputs', wageInputId))).exists(), false);
+
+  const noWageInputId = await submitAdminInput(adminClient.db, {
+    workerName: NO_WAGE_WORKER,
+    workerType: 'Gudang',
+    admin
+  });
+  assert.equal((await getDoc(doc(fixture.owner.db, 'default_wages', NO_WAGE_WORKER))).exists(), false);
+  await finalizePendingInput(fixture.owner.db, noWageInputId);
+  const noWageRecord = await getDoc(doc(fixture.owner.db, 'payroll_records', noWageInputId));
+  assert.equal(noWageRecord.data().defaultGajiPokok, 0);
+  assert.equal(noWageRecord.data().kasbonLama, 0);
+  const createdWage = await getDoc(doc(fixture.owner.db, 'default_wages', NO_WAGE_WORKER));
+  assert.equal(createdWage.data().kasbonLama, 0);
+  await assert.rejects(
+    finalizePendingInput(fixture.owner.db, noWageInputId),
+    (error) => error.code === 'input-not-pending'
+  );
+});

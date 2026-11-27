@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Team Management</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            base:           'rgb(var(--c-base) / <alpha-value>)',
+            panel:          'rgb(var(--c-panel) / <alpha-value>)',
+            inset:          'rgb(var(--c-inset) / <alpha-value>)',
+            line:           'rgb(var(--c-line) / <alpha-value>)',
+            'line-strong':  'rgb(var(--c-line-soft) / <alpha-value>)',
+            fg:             'rgb(var(--c-fg) / <alpha-value>)',
+            'fg-soft':      'rgb(var(--c-fg-soft) / <alpha-value>)',
+            muted:          'rgb(var(--c-muted) / <alpha-value>)',
+            dim:            'rgb(var(--c-dim) / <alpha-value>)',
+            brand:          'rgb(var(--c-brand) / <alpha-value>)',
+            'brand-solid':  'rgb(var(--c-brand-solid) / <alpha-value>)',
+            success:        'rgb(var(--c-success) / <alpha-value>)',
+            'success-solid':'rgb(var(--c-success-solid) / <alpha-value>)',
+            warn:           'rgb(var(--c-warn) / <alpha-value>)',
+            'warn-solid':   'rgb(var(--c-warn-solid) / <alpha-value>)',
+            danger:         'rgb(var(--c-danger) / <alpha-value>)',
+            'danger-solid': 'rgb(var(--c-danger-solid) / <alpha-value>)'
+          }
+        }
+      }
+    };
+  </script>
+
+  <link rel="stylesheet" href="styles.css" />
+
+  <style>
+    :root { color-scheme: dark; --c-base: 2 6 23; --c-panel: 15 23 42; --c-inset: 2 6 23; --c-line: 30 41 59; --c-line-soft: 51 65 85; --c-fg: 248 250 252; --c-fg-soft: 203 213 225; --c-muted: 148 163 184; --c-dim: 100 116 139; --c-brand: 129 140 248; --c-brand-solid: 99 102 241; --c-success: 52 211 153; --c-success-solid: 16 185 129; --c-warn: 251 191 36; --c-warn-solid: 217 119 6; --c-danger: 251 113 133; --c-danger-solid: 225 29 72; --glass: rgba( 15, 23, 42, 0.82); --glow-brand: rgba( 99, 102, 241, 0.18); --glow-success: rgba( 16, 185, 129, 0.18); --glow-warn: rgba(245, 158, 11, 0.18); }
+    html.light { color-scheme: light; --c-base: 241 245 249; --c-panel: 255 255 255; --c-inset: 248 250 252; --c-line: 203 213 225; --c-line-soft: 148 163 184; --c-fg: 15 23 42; --c-fg-soft: 51 65 85; --c-muted: 71 85 105; --c-dim: 100 116 139; --c-brand: 79 70 229; --c-brand-solid: 79 70 229; --c-success: 5 150 105; --c-success-solid: 5 150 105; --c-warn: 180 83 9; --c-warn-solid: 180 83 9; --c-danger: 190 18 60; --c-danger-solid: 190 18 60; --glass: rgba(255, 255, 255, 0.92); --glow-brand: rgba( 99, 102, 241, 0.12); --glow-success: rgba( 16, 185, 129, 0.12); --glow-warn: rgba(245, 158, 11, 0.12); }
+    html { background-color: rgb(var(--c-base)); color: rgb(var(--c-fg)); }
+  </style>
+
+  <script>
+    (function () { try { if (localStorage.getItem('payrollTheme') === 'light') document.documentElement.classList.add('light'); } catch (_) { } })();
+  </script>
+</head>
+
+<body class="hidden min-h-screen bg-base text-fg font-sans antialiased p-4 sm:p-8 relative overflow-x-hidden selection:bg-brand/30">
+  <div class="pointer-events-none fixed inset-0 overflow-hidden -z-0">
+    <div class="liquid-blob-1 pointer-events-none fixed -top-40 -left-20 h-[34rem] w-[34rem] rounded-full bg-gradient-to-tr from-brand-solid/25 via-purple-600/20 to-brand/10 blur-[95px]"></div>
+    <div class="liquid-blob-2 pointer-events-none fixed -bottom-48 -right-20 h-[38rem] w-[38rem] rounded-full bg-gradient-to-br from-cyan-500/20 via-emerald-500/15 to-brand-solid/15 blur-[100px]"></div>
+    <div class="liquid-blob-3 pointer-events-none fixed top-1/2 left-1/3 h-88 w-88 rounded-full bg-gradient-to-tr from-rose-500/15 to-amber-500/15 blur-[95px]"></div>
+  </div>
+
+  <main class="relative z-10 mx-auto max-w-6xl space-y-8">
+    <header class="glass glow-brand flex flex-col gap-4 rounded-3xl p-6 sm:p-7 sm:flex-row sm:items-center sm:justify-between">
+      <div class="space-y-1.5">
+        <button type="button" id="exitSessionBtn" class="group inline-flex items-center gap-2 rounded-full border border-brand/30 bg-brand/10 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-brand transition-all hover:bg-brand/20 active:scale-95 shadow-sm">Exit Session</button>
+        <a href="payroll.html" class="ml-2 text-[10px] font-bold uppercase tracking-widest text-brand hover:text-fg">Back to dashboard</a>
+        <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-fg">Team Management</h1>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <button type="button" id="themeToggleBtn" aria-label="Toggle colour theme" class="btn btn-ghost !px-3.5 !py-2.5 rounded-2xl shadow-md">
+          <svg id="themeIconSun" class="hidden h-4 w-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+          <svg id="themeIconMoon" class="h-4 w-4 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+        </button>
+        <div class="flex items-center gap-3 rounded-2xl border border-line/80 bg-inset/70 px-4 py-2.5 shadow-inner backdrop-blur-md">
+          <span class="h-2 w-2 animate-pulse rounded-full bg-success shadow-[0_0_8px_#10b981]" aria-hidden="true"></span>
+          <div class="flex flex-col leading-tight">
+            <span class="text-[9px] font-bold uppercase tracking-widest text-dim">Active User</span>
+            <span id="activeUserBadge" class="text-xs font-extrabold tracking-wide text-brand"></span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <p id="teamMessage" class="hidden rounded-2xl border border-line bg-panel p-4 text-sm text-fg-soft" role="status" aria-live="polite"></p>
+
+    <section class="glass glow-brand overflow-hidden rounded-3xl">
+      <div class="border-b border-line/60 p-6 sm:p-8">
+        <h2 class="text-base sm:text-lg font-bold tracking-wide text-fg">Create admin account</h2>
+        <p class="mt-2 text-xs text-muted">Passwords must be at least 10 characters. Choose the categories this admin may access.</p>
+      </div>
+      <form id="createUserForm" class="space-y-5 p-6 sm:p-8" novalidate>
+        <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div><label for="newEmail" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Email</label><input id="newEmail" type="email" autocomplete="email" maxlength="200" required class="field" /></div>
+          <div><label for="newDisplayName" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Display name</label><input id="newDisplayName" type="text" maxlength="100" required class="field" /></div>
+          <div><label for="newPassword" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Password</label><input id="newPassword" type="password" autocomplete="new-password" minlength="10" required class="field" /></div>
+          <div><label for="confirmPassword" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Confirm password</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="10" required class="field" /></div>
+        </div>
+        <fieldset class="rounded-2xl border border-line/70 bg-inset/60 p-5">
+          <legend class="px-2 text-[11px] font-bold uppercase tracking-wider text-fg-soft">Allowed categories</legend>
+          <div id="newCategoryList" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
+        </fieldset>
+        <button type="submit" class="btn btn-brand w-full !py-3.5 text-xs shadow-xl">Create admin account</button>
+      </form>
+    </section>
+
+    <section class="glass glow-brand overflow-hidden rounded-3xl">
+      <div class="border-b border-line/60 p-6 sm:p-8">
+        <h2 class="text-base sm:text-lg font-bold tracking-wide text-fg">Team access</h2>
+        <p class="mt-2 text-xs text-muted">Category changes apply the next time the person loads the app. Removing access deletes the role document; the login account still exists in Firebase and can be deleted in the Firebase console.</p>
+        <p class="mt-1 text-xs text-muted">Password reset emails only work for real email addresses.</p>
+      </div>
+      <div id="rolesList" class="divide-y divide-line/60 p-4 sm:p-6"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { CATEGORIES } from "./categories.js";
+    import { auth, db, firebaseConfig, requireRole, logout } from "./firebase-init.js";
+    import { initializeApp, getApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import {
+      createUserWithEmailAndPassword, deleteUser, getAuth, sendPasswordResetEmail, signOut
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+    import {
+      collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc, updateDoc
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+    const $ = (id) => document.getElementById(id);
+    const selectedCategories = (container) => Array.from(container.querySelectorAll('input[type="checkbox"]:checked')).map((input) => input.value);
+    const message = (text, isError = false) => {
+      const element = $('teamMessage');
+      element.textContent = text;
+      element.classList.remove('hidden', 'border-danger/40', 'text-danger', 'border-success/40', 'text-success');
+      element.classList.add(isError ? 'border-danger/40' : 'border-success/40', isError ? 'text-danger' : 'text-success');
+    };
+    const makeCategoryChecklist = (container, selected = []) => {
+      container.replaceChildren();
+      CATEGORIES.forEach((category) => {
+        const label = document.createElement('label');
+        label.className = 'flex items-center gap-2 text-sm text-fg-soft';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = category;
+        checkbox.checked = selected.includes(category);
+        checkbox.className = 'accent-indigo-500';
+        const text = document.createElement('span');
+        text.textContent = category;
+        label.append(checkbox, text);
+        container.appendChild(label);
+      });
+    };
+    const errorMessage = (error) => {
+      switch (error?.code) {
+        case 'auth/email-already-in-use': return 'That email address is already in use.';
+        case 'auth/weak-password': return 'Firebase rejected that password. Use a stronger password with at least 10 characters.';
+        case 'auth/operation-not-allowed': return 'Sign-up is switched off. In the Firebase console, enable Authentication → Settings → User actions → Enable create (sign-up), then try again.';
+        default: return error?.message || 'The request could not be completed.';
+      }
+    };
+    const roleLabel = (value) => typeof value === 'string' ? value : '';
+    const categoryLabel = (value) => Array.isArray(value) ? value.filter((category) => typeof category === 'string').join(', ') || 'None' : 'None';
+
+    makeCategoryChecklist($('newCategoryList'));
+    $('themeToggleBtn').addEventListener('click', () => {
+      const next = document.documentElement.classList.contains('light') ? 'dark' : 'light';
+      try { localStorage.setItem('payrollTheme', next); } catch (error) { message(`Could not save theme preference: ${error.message}`, true); }
+      document.documentElement.classList.toggle('light', next === 'light');
+      $('themeIconSun').classList.toggle('hidden', next !== 'light');
+      $('themeIconMoon').classList.toggle('hidden', next === 'light');
+    });
+    const initialLightTheme = document.documentElement.classList.contains('light');
+    $('themeIconSun').classList.toggle('hidden', !initialLightTheme);
+    $('themeIconMoon').classList.toggle('hidden', initialLightTheme);
+
+    const { user, role, displayName } = await requireRole(['owner']);
+    $('activeUserBadge').textContent = `${displayName || user.email || 'Owner'} · ${role}`;
+    document.body.classList.remove('hidden');
+    $('exitSessionBtn').addEventListener('click', () => { logout(); });
+
+    async function loadRoles() {
+      const list = $('rolesList');
+      list.replaceChildren();
+      const snapshot = await getDocs(collection(db, 'roles'));
+      if (snapshot.empty) {
+        const empty = document.createElement('p');
+        empty.className = 'p-3 text-sm text-muted';
+        empty.textContent = 'No role documents were found.';
+        list.appendChild(empty);
+        return;
+      }
+
+      snapshot.forEach((roleDoc) => {
+        const data = roleDoc.data();
+        const isSelf = roleDoc.id === user.uid;
+        const isAdmin = data.role === 'admin';
+        const row = document.createElement('article');
+        row.className = 'grid grid-cols-1 gap-4 py-5 md:grid-cols-[1.2fr_0.7fr_1.5fr_auto] md:items-start';
+        const display = document.createElement('div');
+        const name = document.createElement('p');
+        name.className = 'font-bold text-fg';
+        name.textContent = roleLabel(data.displayName) || 'Unnamed user';
+        display.appendChild(name);
+        if (isSelf) {
+          const you = document.createElement('span');
+          you.className = 'ml-2 rounded-full bg-brand/15 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-brand';
+          you.textContent = 'you';
+          name.appendChild(you);
+        }
+        const email = document.createElement('p');
+        email.className = 'break-all text-sm text-muted';
+        email.textContent = roleLabel(data.email) || 'No email';
+        display.appendChild(email);
+        const roleText = document.createElement('p');
+        roleText.className = 'text-sm font-semibold text-fg-soft';
+        roleText.textContent = roleLabel(data.role) || 'Unknown role';
+        const categories = document.createElement('p');
+        categories.className = 'text-sm text-fg-soft';
+        categories.textContent = categoryLabel(data.allowedCategories);
+        const actions = document.createElement('div');
+        actions.className = 'flex flex-wrap gap-2';
+        row.append(display, roleText, categories, actions);
+
+        if (!isSelf && isAdmin) {
+          const editButton = document.createElement('button');
+          editButton.type = 'button';
+          editButton.className = 'btn btn-ghost !px-3 !py-2 text-[10px]';
+          editButton.textContent = 'Edit';
+          editButton.addEventListener('click', () => showEditForm(row, roleDoc.id, data));
+          const resetButton = document.createElement('button');
+          resetButton.type = 'button';
+          resetButton.className = 'btn btn-ghost !px-3 !py-2 text-[10px]';
+          resetButton.textContent = 'Send password reset email';
+          resetButton.addEventListener('click', async () => {
+            try {
+              await sendPasswordResetEmail(auth, roleLabel(data.email));
+              message(`Password reset email sent to ${roleLabel(data.email)}.`);
+            } catch (error) {
+              message(errorMessage(error), true);
+            }
+          });
+          const removeButton = document.createElement('button');
+          removeButton.type = 'button';
+          removeButton.className = 'btn btn-ghost !px-3 !py-2 text-[10px] text-danger';
+          removeButton.textContent = 'Remove access';
+          removeButton.addEventListener('click', async () => {
+            if (!window.confirm(`Remove access for ${roleLabel(data.displayName) || roleLabel(data.email)}? Their Firebase login account will remain.`)) return;
+            try {
+              await deleteDoc(doc(db, 'roles', roleDoc.id));
+              message('Role access removed. The Firebase login account still exists and can be deleted in the console.');
+              await loadRoles();
+            } catch (error) {
+              message(errorMessage(error), true);
+            }
+          });
+          actions.append(editButton, resetButton, removeButton);
+        }
+        list.appendChild(row);
+      });
+    }
+
+    function showEditForm(row, uid, data) {
+      const actions = row.lastElementChild;
+      actions.replaceChildren();
+      const form = document.createElement('form');
+      form.className = 'col-span-full space-y-4 rounded-2xl border border-line/70 bg-inset/60 p-4 md:col-span-4';
+      const nameLabel = document.createElement('label');
+      nameLabel.className = 'block text-xs font-bold text-fg-soft';
+      nameLabel.textContent = 'Display name';
+      const nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.maxLength = 100;
+      nameInput.required = true;
+      nameInput.className = 'field mt-2';
+      nameInput.value = roleLabel(data.displayName);
+      nameLabel.appendChild(nameInput);
+      const checklist = document.createElement('div');
+      checklist.className = 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3';
+      makeCategoryChecklist(checklist, Array.isArray(data.allowedCategories) ? data.allowedCategories : []);
+      const buttons = document.createElement('div');
+      buttons.className = 'flex gap-2';
+      const save = document.createElement('button');
+      save.type = 'submit';
+      save.className = 'btn btn-brand !px-4 !py-2 text-[10px]';
+      save.textContent = 'Save changes';
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'btn btn-ghost !px-4 !py-2 text-[10px]';
+      cancel.textContent = 'Cancel';
+      cancel.addEventListener('click', () => loadRoles().catch((error) => message(errorMessage(error), true)));
+      buttons.append(save, cancel);
+      form.append(nameLabel, checklist, buttons);
+      row.appendChild(form);
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const displayName = nameInput.value.trim();
+        const categories = selectedCategories(checklist);
+        if (!displayName) {
+          message('Enter a display name.', true);
+          return;
+        }
+        if (categories.length === 0) {
+          message('Select at least one allowed category.', true);
+          return;
+        }
+        try {
+          await updateDoc(doc(db, 'roles', uid), {
+            displayName,
+            allowedCategories: categories
+          });
+          message('Admin details updated.');
+          await loadRoles();
+        } catch (error) {
+          message(errorMessage(error), true);
+        }
+      });
+    }
+
+    $('createUserForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const submitButton = form.querySelector('button[type="submit"]');
+      submitButton.disabled = true;
+      let secondaryAuth;
+      try {
+        if (!form.checkValidity()) {
+          form.reportValidity();
+          return;
+        }
+        const email = $('newEmail').value.trim();
+        const name = $('newDisplayName').value.trim();
+        const password = $('newPassword').value;
+        const confirmation = $('confirmPassword').value;
+        const allowedCategories = selectedCategories($('newCategoryList'));
+        if (password.length < 10) throw new Error('Password must be at least 10 characters.');
+        if (password !== confirmation) throw new Error('The passwords do not match.');
+        if (!name) throw new Error('Enter a display name.');
+        if (allowedCategories.length === 0) throw new Error('Select at least one allowed category.');
+
+        const secondaryApp = getApps().some((firebaseApp) => firebaseApp.name === 'user-creator')
+          ? getApp('user-creator')
+          : initializeApp(firebaseConfig, 'user-creator');
+        secondaryAuth = getAuth(secondaryApp);
+        const credential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+        try {
+          await setDoc(doc(db, 'roles', credential.user.uid), {
+            role: 'admin',
+            displayName: name,
+            email,
+            allowedCategories,
+            createdAt: serverTimestamp(),
+            createdByUid: user.uid
+          });
+        } catch (writeError) {
+          try {
+            await deleteUser(credential.user);
+          } catch (rollbackError) {
+            throw new Error(`Could not create the role document: ${errorMessage(writeError)} Account cleanup also failed: ${errorMessage(rollbackError)}`);
+          }
+          throw new Error(`Could not create the role document. The new login account was removed: ${errorMessage(writeError)}`);
+        }
+        message('Admin account and role created.');
+        form.reset();
+        try {
+          await loadRoles();
+        } catch (error) {
+          message(`Admin account was created, but the team list could not be refreshed: ${errorMessage(error)}`, true);
+        }
+      } catch (error) {
+        message(errorMessage(error), true);
+      } finally {
+        if (secondaryAuth) {
+          try {
+            await signOut(secondaryAuth);
+          } catch (error) {
+            message(`Could not sign out the user-creator instance: ${errorMessage(error)}`, true);
+          }
+        }
+        $('newPassword').value = '';
+        $('confirmPassword').value = '';
+        submitButton.disabled = false;
+      }
+    });
+
+    try {
+      await loadRoles();
+    } catch (error) {
+      message(`Could not load team roles: ${errorMessage(error)}`, true);
+    }
+  </script>
+</body>
+</html>
