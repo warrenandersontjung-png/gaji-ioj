@@ -39,6 +39,33 @@ body {
   animation: shake-horizontal 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
+.overview-chart-track {
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: rgba(var(--c-line) / 0.7);
+}
+
+.overview-chart-fill {
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left;
+  border-radius: inherit;
+  background: rgb(var(--c-brand));
+  animation: overview-chart-grow 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes overview-chart-grow {
+  to { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overview-chart-fill {
+    transform: none;
+    animation: none;
+  }
+}
+
 /* ==========================================================================
    Panel Components
    ========================================================================== */

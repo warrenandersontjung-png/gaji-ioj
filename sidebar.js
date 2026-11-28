@@ -1,4 +1,5 @@
 const ownerLinks = [
+  { id: 'overview', label: 'Overview', sectionId: 'overviewSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15v-4m4 4V7m4 8v-6m4 6V4"/></svg>' },
   { id: 'table', label: 'Payroll table', sectionId: 'ownerSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 5v14m6-14v14"/></svg>' },
   { id: 'enter', label: 'Enter payroll', sectionId: 'adminFormSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-7-7h14"/></svg>' },
   { id: 'lombok', label: 'Lombok workers', sectionId: 'lombokFormSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9l8-5 8 5v10M9 19v-6h6v6"/></svg>' },
@@ -28,7 +29,7 @@ export function initializeSidebar({ role, displayName, currentSection }) {
   const isOwner = role === 'owner';
   const links = isOwner ? ownerLinks : adminLinks;
   const sectionLinks = links.filter((link) => link.sectionId);
-  const defaultSection = isTeamPage ? 'team' : isOwner ? 'table' : 'enter';
+  const defaultSection = isTeamPage ? 'team' : isOwner ? 'overview' : 'enter';
 
   const sidebar = document.createElement('aside');
   sidebar.id = 'portalSidebar';

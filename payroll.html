@@ -76,6 +76,42 @@
       </div>
     </header>
 
+    <!-- Owner Overview -->
+    <section id="overviewSection" class="glass glow-brand hidden overflow-hidden rounded-3xl">
+      <div class="flex flex-col gap-4 border-b border-line/60 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+        <h2 id="overviewGreeting" class="text-xl font-extrabold tracking-tight text-fg">Welcome</h2>
+        <div class="flex items-center gap-3">
+          <label for="overviewMonthFilter" class="text-[10px] font-bold uppercase tracking-wider text-muted">Month</label>
+          <input type="month" id="overviewMonthFilter" class="field font-mono !w-auto" />
+        </div>
+      </div>
+      <div class="space-y-6 p-6 sm:p-8">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <article class="rounded-2xl border border-line/70 bg-inset/70 p-5">
+            <h3 class="text-[10px] font-bold uppercase tracking-wider text-muted">Total net payroll</h3>
+            <p id="overviewTotalNetPayroll" data-number-format="currency" data-value="0" class="mt-3 font-mono text-2xl font-extrabold text-brand">Rp 0</p>
+          </article>
+          <article class="rounded-2xl border border-line/70 bg-inset/70 p-5">
+            <h3 class="text-[10px] font-bold uppercase tracking-wider text-muted">Records this month</h3>
+            <p id="overviewRecordCount" data-number-format="number" data-value="0" class="mt-3 font-mono text-2xl font-extrabold text-fg">0</p>
+          </article>
+          <button type="button" id="overviewAttentionCard" aria-label="Open the Payroll table to review pending inputs" class="rounded-2xl border border-danger/30 bg-inset/70 p-5 text-left transition-colors hover:border-danger/60 hover:bg-danger/5">
+            <span class="block text-[10px] font-bold uppercase tracking-wider text-muted">Needs attention</span>
+            <span class="mt-3 flex items-center gap-2 font-mono text-2xl font-extrabold text-danger">
+              <span id="overviewAttentionCount" data-number-format="number" data-value="0">None</span>
+              <span id="overviewAttentionCheck" aria-hidden="true" class="text-lg text-success">✓</span>
+            </span>
+          </button>
+        </div>
+        <section class="rounded-2xl border border-line/70 bg-inset/50 p-5 sm:p-6">
+          <h3 class="mb-5 text-sm font-bold tracking-wide text-fg">Net payroll by category</h3>
+          <p id="overviewEmptyState" class="hidden text-sm text-muted"></p>
+          <div id="overviewChart" role="img" aria-label="Net payroll by category. No records for the selected month." class="hidden space-y-3"></div>
+          <ul id="overviewChartText" class="sr-only" aria-label="Net payroll by category values"></ul>
+        </section>
+      </div>
+    </section>
+
     <!-- General Performance Form Section -->
     <section id="adminFormSection" class="glass glow-brand hidden overflow-hidden rounded-3xl">
       <div class="p-6 sm:p-8">
