@@ -256,20 +256,17 @@
       </div>
     </section>
 
-    <!-- Pending Admin Inputs Section (Owner Only) -->
-    <section id="pendingInputsSection" class="glass glow-brand hidden overflow-hidden rounded-3xl">
-      <div class="flex flex-wrap items-center justify-between gap-4 border-b border-line/60 p-6 sm:p-8">
-        <div class="space-y-1">
-          <div class="flex items-center gap-2.5">
-            <span class="h-2 w-2 rounded-full bg-brand"></span>
-            <h2 class="text-base sm:text-lg font-bold tracking-wide text-fg">Pending Inputs</h2>
-            <span class="shrink-0 rounded-full border border-brand/40 bg-brand/15 px-3 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-brand shadow-sm">Owner Only</span>
-          </div>
-          <p class="text-xs text-muted">Admin submissions awaiting review and finalization.</p>
+    <!-- Automatic input processing errors (Owner Only) -->
+    <section id="pendingInputsSection" class="glass hidden overflow-hidden rounded-2xl border border-danger/30">
+      <div class="border-b border-line/60 px-4 py-3">
+        <div class="flex items-center gap-2.5">
+          <span class="h-2 w-2 rounded-full bg-danger"></span>
+          <h2 class="text-sm font-bold tracking-wide text-fg">Needs attention</h2>
+          <span class="shrink-0 rounded-full border border-brand/40 bg-brand/15 px-2.5 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-brand">Owner Only</span>
         </div>
-        <span id="pendingInputsCount" class="rounded-full border border-brand/30 bg-brand/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-brand">0 Pending</span>
+        <p class="mt-1 text-xs text-muted">Some submitted inputs could not be processed automatically.</p>
       </div>
-      <div id="pendingInputsList" class="divide-y divide-line/60 p-6 sm:p-8"></div>
+      <div id="pendingInputsList" class="divide-y divide-line/60 px-4"></div>
     </section>
 
     <!-- Financial & Performance Overview Table Section -->

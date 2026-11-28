@@ -40,6 +40,11 @@ const DEFAULT_ROSTER = {
 const $  = (id) => document.getElementById(id);
 const on = (el, evt, fn, opts) => el && el.addEventListener(evt, fn, opts);
 const state = { user: null, uid: null, role: null, isOwner: false, allowedCategories: [], roster: structuredClone(DEFAULT_ROSTER), wages: {}, records: [], inputs: [], pendingInputs: [] };
+const pendingInputQueue = [];
+const queuedPendingInputIds = new Set();
+const processingPendingInputIds = new Set();
+const pendingInputAttention = new Map();
+let pendingInputQueueRunning = false;
 
 const nf = new Intl.NumberFormat('en-US');
 const formatMoney = (v) => { const digits = String(v ?? '').replace(/\D/g, ''); return digits ? nf.format(Number(digits)) : ''; };
@@ -102,7 +107,6 @@ fillCategorySelect($('workerType'), { categories: getAvailableCategories() });
     $('ownerSection')?.classList.remove('hidden');
     $('gajiPokokSettingsSection')?.classList.remove('hidden');
     $('lombokFormSection')?.classList.remove('hidden');
-    $('pendingInputsSection')?.classList.remove('hidden');
     $('adminInputsSection')?.remove();
   } else {
     $('ownerSection')?.remove();
@@ -430,7 +434,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
     updateWorkerOptions(); renderDynamicInputs(); $('kasbonKantorInput').value = '0';
   } catch (err) {
     if (err?.code === 'duplicate-record') toast(`A record for "${workerName}" already exists for ${month}.`, 'error', 5000);
-    else if (err?.code === 'pending-input-exists') toast(`A pending input for "${workerName}" (${month}) already exists — finalize it in the Pending Inputs panel instead.`, 'error', 6000);
+    else if (err?.code === 'pending-input-exists') toast(`A pending input for "${workerName}" (${month}) is being processed automatically.`, 'error', 6000);
     else if (err?.code === 'duplicate-input') toast(`"${workerName}" has already been submitted for ${month}.`, 'error', 5000);
     else if (err?.code === 'permission-denied') toast('Permission denied. Could not save submission.', 'error', 5000);
     else toast('Could not save the record. Please try again.', 'error');
@@ -591,113 +595,106 @@ if (state.isOwner) {
         };
       })
       .sort((a, b) => b._tsMs - a._tsMs);
-    renderPendingInputs();
+    enqueuePendingInputs();
   }, (err) => {
     console.error('pending payroll_inputs listener error:', err);
     toast(err?.code === 'permission-denied' ? 'Permission denied loading pending inputs.' : 'Could not load pending inputs.', 'error');
   });
 }
 
-function formatInputSummary(item) {
-  const parts = [
-    `Kerajinan: ${item.hasKerajinanBonus ? 'Yes' : 'No'}`,
-    `Kasbon Kantor: ${rupiah(item.kasbonKantor || 0)}`
-  ];
-  const m = item.metrics || {};
-  const metricLabels = {
-    unitCount: 'GPS Units',
-    pasangGpsUnits: 'Pasang GPS',
-    cekGpsUnits: 'Cek GPS',
-    pasangCctvUnits: 'Pasang CCTV',
-    servisCctvUnits: 'Servis CCTV',
-    sales2MonthsAgo: 'Sales 2M Ago',
-    instalasiHpzAmount: 'Instalasi HPZ',
-    insentifOverride: 'Insentif Override',
-    cleaningServiceAllowance: 'Cleaning Allowance'
-  };
-  const moneyKeys = new Set(['sales2MonthsAgo', 'instalasiHpzAmount', 'insentifOverride', 'cleaningServiceAllowance']);
-  for (const [key, val] of Object.entries(m)) {
-    if (val === undefined || val === null) continue;
-    const label = metricLabels[key] || key;
-    parts.push(`${label}: ${moneyKeys.has(key) ? rupiah(val) : val}`);
+function enqueuePendingInputs() {
+  if (!state.isOwner) return;
+  const pendingIds = new Set(state.pendingInputs.map((item) => item.id));
+  for (const id of pendingInputAttention.keys()) {
+    if (!pendingIds.has(id)) pendingInputAttention.delete(id);
   }
-  return parts.join(' · ');
+  for (const item of state.pendingInputs) {
+    if (queuedPendingInputIds.has(item.id) || processingPendingInputIds.has(item.id) || pendingInputAttention.has(item.id)) continue;
+    queuedPendingInputIds.add(item.id);
+    pendingInputQueue.push(item);
+  }
+  renderPendingInputAttention();
+  void processPendingInputQueue();
 }
 
-function renderPendingInputs() {
-  const listEl = $('pendingInputsList');
-  if (!state.isOwner || !listEl) return;
-  const countEl = $('pendingInputsCount');
-  if (countEl) countEl.textContent = `${state.pendingInputs.length} Pending`;
+async function processPendingInputQueue() {
+  if (!state.isOwner || pendingInputQueueRunning) return;
+  pendingInputQueueRunning = true;
+  let processedCount = 0;
+  try {
+    while (pendingInputQueue.length > 0) {
+      const item = pendingInputQueue.shift();
+      queuedPendingInputIds.delete(item.id);
+      if (processingPendingInputIds.has(item.id)) continue;
+      processingPendingInputIds.add(item.id);
+      try {
+        const result = await finalizePendingInput(item.id);
+        if (result.success) {
+          processedCount += 1;
+          pendingInputAttention.delete(item.id);
+        } else if (result.code !== 'input-not-pending') {
+          pendingInputAttention.set(item.id, {
+            id: item.id,
+            workerName: item.workerName || '—',
+            recordMonth: item.recordMonth,
+            error: result.error
+          });
+          toast(`Could not process input for ${item.workerName || 'worker'}: ${result.error}`, 'error', 6000);
+        }
+      } finally {
+        processingPendingInputIds.delete(item.id);
+      }
+      renderPendingInputAttention();
+    }
+  } finally {
+    pendingInputQueueRunning = false;
+  }
+  if (processedCount > 0) {
+    toast(`Processed ${processedCount} submitted input${processedCount === 1 ? '' : 's'}.`, 'success');
+  }
+}
 
-  if (state.pendingInputs.length === 0) {
-    const empty = document.createElement('p');
-    empty.className = 'py-6 text-center text-xs text-dim';
-    empty.textContent = 'No pending admin inputs awaiting review.';
-    listEl.replaceChildren(empty);
+function renderPendingInputAttention() {
+  const section = $('pendingInputsSection');
+  const listEl = $('pendingInputsList');
+  if (!state.isOwner || !section || !listEl) return;
+  section.classList.toggle('hidden', pendingInputAttention.size === 0);
+  if (pendingInputAttention.size === 0) {
+    listEl.replaceChildren();
     return;
   }
 
   const frag = document.createDocumentFragment();
-  for (const item of state.pendingInputs) {
+  for (const item of pendingInputAttention.values()) {
     const row = document.createElement('div');
-    row.className = 'flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between';
+    row.className = 'flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between';
 
     const info = document.createElement('div');
     info.className = 'min-w-0 space-y-1';
 
-    const top = document.createElement('div');
-    top.className = 'flex flex-wrap items-center gap-2';
+    const heading = document.createElement('p');
+    heading.className = 'text-sm font-semibold text-fg';
+    heading.textContent = `${item.workerName} · ${monthShort(item.recordMonth)}`;
 
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'text-sm font-semibold text-fg';
-    nameSpan.textContent = item.workerName || '—';
-
-    const catSpan = document.createElement('span');
-    catSpan.className = 'rounded-lg border border-line bg-panel/70 px-2 py-0.5 text-[10px] font-semibold text-fg-soft';
-    catSpan.textContent = item.workerType || '—';
-
-    const monthSpan = document.createElement('span');
-    monthSpan.className = 'font-mono text-[11px] font-semibold text-brand';
-    monthSpan.textContent = monthShort(item.recordMonth);
-
-    top.append(nameSpan, catSpan, monthSpan);
-
-    const summary = document.createElement('p');
-    summary.className = 'text-xs text-fg-soft';
-    summary.textContent = formatInputSummary(item);
-
-    const meta = document.createElement('p');
-    meta.className = 'text-[11px] text-muted';
-    meta.textContent = `Submitted by ${item.submittedByName || 'Admin'} · ${item.formattedDateTime || ''}`;
-
-    info.append(top, summary, meta);
-
-    const actions = document.createElement('div');
-    actions.className = 'flex shrink-0 items-center gap-2';
-
-    const finalizeBtn = document.createElement('button');
-    finalizeBtn.type = 'button';
-    finalizeBtn.className = 'rounded-lg border border-success/40 bg-success/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-success transition-all hover:bg-success/25 active:scale-95 disabled:opacity-50';
-    finalizeBtn.textContent = 'Finalize';
-    finalizeBtn.addEventListener('click', () => finalizePendingInput(item.id, finalizeBtn));
+    const error = document.createElement('p');
+    error.className = 'text-xs text-danger';
+    error.textContent = item.error;
+    info.append(heading, error);
 
     const rejectBtn = document.createElement('button');
     rejectBtn.type = 'button';
-    rejectBtn.className = 'rounded-lg border border-danger/40 bg-danger/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-danger transition-all hover:bg-danger/25 active:scale-95 disabled:opacity-50';
+    rejectBtn.className = 'shrink-0 self-start rounded-lg border border-danger/40 bg-danger/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-danger transition-all hover:bg-danger/25 active:scale-95 disabled:opacity-50 sm:self-center';
     rejectBtn.textContent = 'Reject';
     rejectBtn.addEventListener('click', () => rejectPendingInput(item.id, item.workerName, item.recordMonth, rejectBtn));
 
-    actions.append(finalizeBtn, rejectBtn);
-    row.append(info, actions);
+    row.append(info, rejectBtn);
     frag.appendChild(row);
   }
   listEl.replaceChildren(frag);
 }
 
-async function finalizePendingInput(inputId, btn) {
+async function finalizePendingInput(inputId) {
   if (!state.isOwner) return;
-  if (btn) btn.disabled = true;
   try {
     let workerLabel = '';
     await runTransaction(db, async (transaction) => {
@@ -756,16 +753,14 @@ async function finalizePendingInput(inputId, btn) {
         finalizedRecordId: inputId
       });
     });
-
-    toast(`Finalized payroll record for ${workerLabel}.`, 'success');
+    return { success: true, workerLabel };
   } catch (err) {
     console.error('finalizePendingInput error:', err);
-    if (err?.code === 'input-not-pending') toast('This input is missing or already finalized.', 'error', 5000);
-    else if (err?.code === 'duplicate-record') toast('A payroll record already exists for this worker and month.', 'error', 5000);
-    else if (err?.code === 'permission-denied') toast('Permission denied. Could not finalize input.', 'error', 5000);
-    else toast('Could not finalize input. Please try again.', 'error');
-  } finally {
-    if (btn) btn.disabled = false;
+    let error = err?.message || err?.code || 'Could not finalize input.';
+    if (err?.code === 'input-not-pending') error = 'Input is no longer pending.';
+    else if (err?.code === 'duplicate-record') error = 'A payroll record already exists for this worker and month.';
+    else if (err?.code === 'permission-denied') error = 'Permission denied. Could not finalize input.';
+    return { success: false, error, code: err?.code };
   }
 }
 
@@ -775,6 +770,8 @@ async function rejectPendingInput(inputId, workerName, recordMonth, btn) {
   if (btn) btn.disabled = true;
   try {
     await deleteDoc(doc(db, 'payroll_inputs', inputId));
+    pendingInputAttention.delete(inputId);
+    renderPendingInputAttention();
     toast(`Rejected pending input for ${workerName}.`, 'success');
   } catch (err) {
     console.error('rejectPendingInput error:', err);
@@ -826,7 +823,7 @@ function renderAdminInputs() {
     statusSpan.className = isPending
       ? 'rounded-full border border-warn/40 bg-warn/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-warn'
       : 'rounded-full border border-success/40 bg-success/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-success';
-    statusSpan.textContent = item.status || 'pending';
+    statusSpan.textContent = isPending ? 'Submitted' : item.status === 'finalized' ? 'Processed' : 'Unknown';
 
     top.append(nameSpan, catSpan, statusSpan);
 
