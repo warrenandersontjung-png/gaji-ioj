@@ -1,7 +1,6 @@
 const ownerLinks = [
   { id: 'table', label: 'Payroll table', sectionId: 'ownerSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 5v14m6-14v14"/></svg>' },
   { id: 'enter', label: 'Enter payroll', sectionId: 'adminFormSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-7-7h14"/></svg>' },
-  { id: 'pending', label: 'Pending inputs', sectionId: 'pendingInputsSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>' },
   { id: 'lombok', label: 'Lombok workers', sectionId: 'lombokFormSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9l8-5 8 5v10M9 19v-6h6v6"/></svg>' },
   { id: 'wages', label: 'Wage and loan settings', sectionId: 'gajiPokokSettingsSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18m6-14H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6"/></svg>' },
   { id: 'roster', label: 'Worker roster', sectionId: 'gajiPokokSettingsSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0m3-11v6m-3-3h6"/></svg>' },
@@ -37,13 +36,10 @@ export function initializeSidebar({ role, displayName, currentSection }) {
   sidebar.setAttribute('aria-label', 'Sidebar');
   sidebar.innerHTML = `
     <div class="portal-sidebar-top">
-      <a class="portal-sidebar-wordmark" href="payroll.html">
-        <span class="portal-sidebar-mark" aria-hidden="true">P</span>
-        <span class="portal-sidebar-brand">Payroll Portal</span>
-      </a>
       <button type="button" id="sidebarCollapseBtn" class="portal-sidebar-collapse" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="portalSidebar" title="Collapse sidebar">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
       </button>
+      <span class="portal-sidebar-brand">Payroll Portal</span>
     </div>
     <nav id="portalSidebarNav" class="portal-sidebar-nav" aria-label="Main navigation"></nav>
     <footer class="portal-sidebar-footer">
@@ -109,12 +105,18 @@ export function initializeSidebar({ role, displayName, currentSection }) {
 
   const mobileViewport = window.matchMedia('(max-width: 1023px)');
   const collapseButton = sidebar.querySelector('#sidebarCollapseBtn');
+  const setCollapseButtonExpanded = (expanded) => {
+    const label = mobileViewport.matches
+      ? expanded ? 'Close navigation' : 'Open navigation'
+      : expanded ? 'Collapse sidebar' : 'Expand sidebar';
+    collapseButton.setAttribute('aria-expanded', String(expanded));
+    collapseButton.setAttribute('aria-label', label);
+    collapseButton.title = label;
+  };
   const resetDesktopCollapse = () => {
     if (!document.body.classList.contains('portal-sidebar-collapsed')) return;
     document.body.classList.remove('portal-sidebar-collapsed');
-    collapseButton.setAttribute('aria-expanded', 'true');
-    collapseButton.setAttribute('aria-label', 'Collapse sidebar');
-    collapseButton.title = 'Collapse sidebar';
+    setCollapseButtonExpanded(true);
   };
   const setDrawerOpen = (open) => {
     if (open && mobileViewport.matches) resetDesktopCollapse();
@@ -124,6 +126,7 @@ export function initializeSidebar({ role, displayName, currentSection }) {
     menuButton.setAttribute('aria-expanded', String(open));
     sidebar.setAttribute('aria-hidden', String(mobileViewport.matches && !open));
     document.body.classList.toggle('portal-drawer-open', open && mobileViewport.matches);
+    if (mobileViewport.matches) setCollapseButtonExpanded(open);
   };
   const closeDrawer = () => setDrawerOpen(false);
 
@@ -139,11 +142,14 @@ export function initializeSidebar({ role, displayName, currentSection }) {
     if (mobileViewport.matches) resetDesktopCollapse();
     setDrawerOpen(false);
   });
-  collapseButton.addEventListener('click', (event) => {
+  collapseButton.addEventListener('click', () => {
+    if (mobileViewport.matches) {
+      closeDrawer();
+      menuButton.focus();
+      return;
+    }
     const collapsed = document.body.classList.toggle('portal-sidebar-collapsed');
-    event.currentTarget.setAttribute('aria-expanded', String(!collapsed));
-    event.currentTarget.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
-    event.currentTarget.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    setCollapseButtonExpanded(!collapsed);
   });
 
   const renderActiveLink = (activeId) => {

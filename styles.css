@@ -564,17 +564,6 @@ body.portal-sidebar-collapsed {
   text-decoration: none;
 }
 
-.portal-sidebar-mark {
-  display: inline-grid;
-  width: 2rem;
-  height: 2rem;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 0.55rem;
-  background: rgba(var(--c-brand) / 0.14);
-  color: rgb(var(--c-brand));
-}
-
 .portal-sidebar-collapse,
 .portal-sidebar-menu {
   display: inline-flex;
@@ -606,6 +595,11 @@ body.portal-sidebar-collapsed {
 .portal-sidebar-menu:hover {
   border-color: rgb(var(--c-brand));
   color: rgb(var(--c-brand));
+}
+
+.portal-sidebar-collapse:focus-visible {
+  outline: 2px solid rgb(var(--c-brand));
+  outline-offset: 3px;
 }
 
 .portal-sidebar-nav {
@@ -739,18 +733,6 @@ body.portal-sidebar-collapsed .portal-sidebar-top {
   justify-content: center;
 }
 
-body.portal-sidebar-collapsed .portal-sidebar-collapse {
-  position: absolute;
-  right: 0.5rem;
-  top: 4rem;
-  width: 1.5rem;
-  height: 1.5rem;
-}
-
-body.portal-sidebar-collapsed .portal-sidebar-collapse svg {
-  transform: rotate(180deg);
-}
-
 body.portal-sidebar-collapsed .portal-nav-link {
   justify-content: center;
   padding-right: 0.4rem;
@@ -793,10 +775,6 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
 
   .portal-sidebar.is-open {
     transform: translateX(0);
-  }
-
-  .portal-sidebar-collapse {
-    display: none;
   }
 
   .portal-sidebar-menu {
