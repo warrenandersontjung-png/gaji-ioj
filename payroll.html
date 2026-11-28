@@ -78,24 +78,13 @@
 
     <!-- General Performance Form Section -->
     <section id="adminFormSection" class="glass glow-brand hidden overflow-hidden rounded-3xl">
-      <div class="flex items-center justify-between gap-4 p-6 transition-colors hover:bg-panel/40 sm:p-8">
-        <button type="button" id="toggleAdminBtn" aria-expanded="true" aria-controls="adminContent" class="group flex flex-1 items-center justify-between text-left">
-          <div class="space-y-1">
-            <div class="flex items-center gap-2.5">
-              <span class="h-2 w-2 rounded-full bg-brand"></span>
-              <h2 class="text-base sm:text-lg font-bold tracking-wide text-fg">Submit General Performance Record</h2>
-            </div>
-            <p class="text-xs text-muted">Record operational worker metrics, punctuality, and current month cash loans.</p>
-          </div>
-          <div class="mr-2 flex items-center gap-3">
-            <span id="adminToggleLabel" class="hidden text-[10px] font-bold uppercase tracking-widest text-muted transition-colors group-hover:text-brand sm:inline">Minimise</span>
-            <div class="flex h-8 w-8 items-center justify-center rounded-xl bg-brand/10 text-brand group-hover:bg-brand/20 transition-colors">
-              <svg id="adminChevron" class="h-4 w-4 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
-            </div>
-          </div>
-        </button>
+      <div class="p-6 sm:p-8">
+        <div class="flex items-center gap-2.5">
+          <span class="h-2 w-2 rounded-full bg-brand"></span>
+          <h2 class="text-base sm:text-lg font-bold tracking-wide text-fg">Submit General Performance Record</h2>
+        </div>
       </div>
-      <div id="adminContent" class="collapsible border-t border-line/60">
+      <div id="adminContent" class="border-t border-line/60">
         <div class="p-6 sm:p-8">
           <form id="payrollForm" class="space-y-6" novalidate>
             <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
@@ -127,12 +116,9 @@
     <!-- Admin Submitted Inputs Section (Admin Only) -->
     <section id="adminInputsSection" class="glass glow-brand hidden overflow-hidden rounded-3xl">
       <div class="flex flex-col gap-4 border-b border-line/60 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-        <div class="space-y-1">
-          <div class="flex items-center gap-2.5">
-            <span class="h-2 w-2 rounded-full bg-brand"></span>
-            <h2 class="text-base sm:text-lg font-bold tracking-wide text-fg">Submitted Inputs</h2>
-          </div>
-          <p class="text-xs text-muted">Monthly performance inputs for your assigned categories.</p>
+        <div class="flex items-center gap-2.5">
+          <span class="h-2 w-2 rounded-full bg-brand"></span>
+          <h2 class="text-base sm:text-lg font-bold tracking-wide text-fg">Submitted Inputs</h2>
         </div>
         <div class="flex items-center gap-3">
           <label for="adminInputsMonthFilter" class="text-[10px] font-bold uppercase tracking-wider text-muted">Period</label>
@@ -144,25 +130,14 @@
 
     <!-- Lombok Workers Form Section -->
     <section id="lombokFormSection" class="glass glow-warn hidden overflow-hidden rounded-3xl">
-      <div class="flex items-center justify-between gap-4 p-6 transition-colors hover:bg-panel/40 sm:p-8">
-        <button type="button" id="toggleLombokBtn" aria-expanded="false" aria-controls="lombokContent" class="group flex flex-1 items-center justify-between text-left">
-          <div class="space-y-1">
-            <div class="flex items-center gap-3">
-              <span class="h-2 w-2 rounded-full bg-warn"></span>
-              <h2 class="text-base sm:text-lg font-bold tracking-wide text-warn">Lombok Workers — Data Entry</h2>
-              <span class="shrink-0 rounded-full border border-warn/40 bg-warn/15 px-3 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-warn shadow-sm">Owner Only</span>
-            </div>
-            <p class="text-xs text-muted">Complete payroll submission for Lombok team members including monthly wage allowances.</p>
-          </div>
-          <div class="mr-2 flex items-center gap-3">
-            <span id="lombokToggleLabel" class="hidden text-[10px] font-bold uppercase tracking-widest text-muted transition-colors group-hover:text-warn sm:inline">Expand</span>
-            <div class="flex h-8 w-8 items-center justify-center rounded-xl bg-warn/10 text-warn group-hover:bg-warn/20 transition-colors">
-              <svg id="lombokChevron" class="h-4 w-4 -rotate-90 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
-            </div>
-          </div>
-        </button>
+      <div class="p-6 sm:p-8">
+        <div class="flex items-center gap-3">
+          <span class="h-2 w-2 rounded-full bg-warn"></span>
+          <h2 class="text-base sm:text-lg font-bold tracking-wide text-warn">Lombok Workers — Data Entry</h2>
+          <span class="shrink-0 rounded-full border border-warn/40 bg-warn/15 px-3 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-warn shadow-sm">Owner Only</span>
+        </div>
       </div>
-      <div id="lombokContent" class="collapsible is-collapsed border-t border-warn/25">
+      <div id="lombokContent" class="border-t border-warn/25">
         <div class="p-6 sm:p-8">
           <form id="lombokForm" class="space-y-6" novalidate>
             <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
@@ -206,27 +181,16 @@
 
     <!-- Base Wage & Worker Loan Management (Owner Only) -->
     <section id="gajiPokokSettingsSection" class="glass glow-warn hidden overflow-hidden rounded-3xl">
-      <div class="flex items-center justify-between gap-4 p-6 transition-colors hover:bg-panel/40 sm:p-8">
-        <button type="button" id="toggleSettingsBtn" aria-expanded="false" aria-controls="settingsContent" class="group flex flex-1 items-center justify-between text-left">
-          <div class="space-y-1">
-            <div class="flex items-center gap-2.5">
-              <span class="h-2 w-2 rounded-full bg-amber-400"></span>
-              <h2 class="text-base sm:text-lg font-bold tracking-wide text-warn">Base Wage &amp; Worker Loan Management</h2>
-            </div>
-            <p class="text-xs text-muted">Configure baseline wage standards, manage ongoing worker loans and monthly deductions.</p>
-          </div>
-          <div class="mr-2 flex items-center gap-3">
-            <span id="settingsToggleLabel" class="hidden text-[10px] font-bold uppercase tracking-widest text-muted transition-colors group-hover:text-warn sm:inline">Expand</span>
-            <div class="flex h-8 w-8 items-center justify-center rounded-xl bg-warn/10 text-warn group-hover:bg-warn/20 transition-colors">
-              <svg id="settingsChevron" class="h-4 w-4 -rotate-90 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
-            </div>
-          </div>
-        </button>
+      <div class="flex items-center justify-between gap-4 p-6 sm:p-8">
+        <div class="flex items-center gap-2.5">
+          <span class="h-2 w-2 rounded-full bg-amber-400"></span>
+          <h2 class="text-base sm:text-lg font-bold tracking-wide text-warn">Base Wage &amp; Worker Loan Management</h2>
+        </div>
         <button type="button" id="openWorkerRosterModalBtn" title="Manage worker roster" class="btn btn-ghost !border-warn/40 !p-3 !text-warn hover:!bg-warn/15 rounded-2xl shadow-sm">
           <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         </button>
       </div>
-      <div id="settingsContent" class="collapsible is-collapsed border-t border-warn/25">
+      <div id="settingsContent" class="border-t border-warn/25">
         <div class="p-6 sm:p-8">
           <form id="gajiPokokForm" class="space-y-6" novalidate>
             <div class="grid grid-cols-1 gap-5 rounded-2xl border border-line/70 bg-inset/60 p-5 md:grid-cols-2 shadow-inner">
@@ -256,44 +220,29 @@
       </div>
     </section>
 
-    <!-- Automatic input processing errors (Owner Only) -->
-    <section id="pendingInputsSection" class="glass hidden overflow-hidden rounded-2xl border border-danger/30">
-      <div class="border-b border-line/60 px-4 py-3">
-        <div class="flex items-center gap-2.5">
-          <span class="h-2 w-2 rounded-full bg-danger"></span>
-          <h2 class="text-sm font-bold tracking-wide text-fg">Needs attention</h2>
-          <span class="shrink-0 rounded-full border border-brand/40 bg-brand/15 px-2.5 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-brand">Owner Only</span>
-        </div>
-        <p class="mt-1 text-xs text-muted">Some submitted inputs could not be processed automatically.</p>
-      </div>
-      <div id="pendingInputsList" class="divide-y divide-line/60 px-4"></div>
-    </section>
-
     <!-- Financial & Performance Overview Table Section -->
     <section id="ownerSection" class="glass glow-success hidden overflow-hidden rounded-3xl">
-      <div class="flex flex-wrap items-center justify-between gap-4 p-6 transition-colors hover:bg-panel/40 sm:p-8">
-        <button type="button" id="toggleTableTitleArea" class="flex-1 text-left space-y-1">
+      <section id="pendingInputsSection" class="glass hidden overflow-hidden rounded-2xl border border-danger/30">
+        <div class="border-b border-line/60 px-4 py-3">
           <div class="flex items-center gap-2.5">
-            <span class="h-2 w-2 rounded-full bg-success"></span>
-            <h2 class="text-base sm:text-lg font-bold tracking-wide text-success">Financial &amp; Performance Overview</h2>
+            <span class="h-2 w-2 rounded-full bg-danger"></span>
+            <h2 class="text-sm font-bold tracking-wide text-fg">Needs attention</h2>
+            <span class="shrink-0 rounded-full border border-brand/40 bg-brand/15 px-2.5 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-brand">Owner Only</span>
           </div>
-          <p class="text-xs text-muted">Real-time compilation of submissions, loan deductions, and net take-home pay.</p>
-        </button>
+        </div>
+        <div id="pendingInputsList" class="divide-y divide-line/60 px-4"></div>
+      </section>
+      <div class="flex flex-wrap items-center justify-between gap-4 border-b border-line/60 p-6 sm:p-8">
         <div class="flex items-center gap-2.5">
-          <button type="button" id="toggleFilterBtn" aria-expanded="false" aria-controls="filterToolbar" class="btn btn-ghost !border-success/40 !px-3.5 !py-2 !text-[11px] !text-success hover:!bg-success/15 rounded-2xl shadow-sm">
-            <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"/></svg>
-            <span id="filterBtnLabel">Filters</span>
-            <svg id="filterChevron" class="h-3 w-3 -rotate-90 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-          </button>
+          <span class="h-2 w-2 rounded-full bg-success"></span>
+          <h2 class="text-base sm:text-lg font-bold tracking-wide text-success">Financial &amp; Performance Overview</h2>
+        </div>
+        <div class="flex items-center gap-2.5">
           <span class="hidden rounded-full border border-success/40 bg-success/15 px-3 py-1 text-[10px] font-extrabold uppercase tracking-widest text-success sm:inline-block shadow-sm">Executive</span>
-          <button type="button" id="toggleTableBtn" aria-expanded="true" aria-controls="tableContent" class="btn btn-ghost !border-transparent !px-2.5 !py-2 !text-muted hover:!text-success rounded-xl">
-            <span id="tableToggleLabel" class="text-[10px] font-bold uppercase tracking-widest">Minimise</span>
-            <svg id="tableChevron" class="h-4 w-4 text-success transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
-          </button>
         </div>
       </div>
       
-      <div id="tableContent" class="collapsible space-y-6 px-6 pb-6 sm:px-8 sm:pb-8">
+      <div id="tableContent" class="space-y-6 px-6 pb-6 sm:px-8 sm:pb-8">
         <!-- KPI Stat Block -->
         <div class="flex flex-col items-start justify-between gap-5 rounded-2xl border border-success/40 bg-success/10 p-6 sm:flex-row sm:items-center shadow-lg backdrop-blur-md">
           <div class="space-y-1.5">
@@ -310,8 +259,9 @@
         </div>
 
         <!-- Filter Toolbar -->
-        <div id="filterToolbar" class="collapsible is-collapsed">
+        <div id="filterToolbar">
           <div class="rounded-2xl border border-line/70 bg-inset/70 p-5 shadow-inner backdrop-blur-md">
+            <h3 class="mb-4 text-[11px] font-bold uppercase tracking-wider text-muted">Filters</h3>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div><label for="tablePeriodFilter" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted">Period / Month</label><input type="month" id="tablePeriodFilter" class="field font-mono" /></div>
               <div><label for="tableCategoryFilter" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted">Category</label><select id="tableCategoryFilter" class="field"></select></div>
@@ -355,10 +305,7 @@
   <div id="workerRosterModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-base/70 p-4 backdrop-blur-xl">
     <div class="glass glow-warn max-h-[90vh] w-full max-w-lg space-y-6 overflow-y-auto rounded-3xl p-6 sm:p-7 shadow-2xl">
       <div class="flex items-start justify-between border-b border-line/70 pb-4">
-        <div>
-          <h3 class="text-lg font-bold text-warn">Worker Roster Management</h3>
-          <p class="text-xs text-muted">Add new workers or manage existing team members by category.</p>
-        </div>
+        <h3 class="text-lg font-bold text-warn">Worker Roster Management</h3>
         <button type="button" id="closeWorkerRosterModalBtn" aria-label="Close" class="rounded-xl p-1.5 text-muted transition-colors hover:bg-panel hover:text-fg">
           <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
