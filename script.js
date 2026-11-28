@@ -8,6 +8,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { db, requireRole, logout } from "./firebase-init.js";
 import { CATEGORIES } from "./categories.js";
+import { initializeSidebar } from "./sidebar.js";
 
 /* --------------------------------------------------------------- constants */
 const BONUS_KERAJINAN    = 300_000;
@@ -1110,3 +1111,5 @@ async function removeWorkerFromRoster(cat, name) {
     });
   }
 })();
+
+initializeSidebar({ role: state.role, displayName: state.user, currentSection: 'dashboard' });

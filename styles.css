@@ -502,12 +502,30 @@ html.light .toast-error {
   }
 }
 
+:root {
+  --sidebar-w-expanded: 16rem;
+  --sidebar-w-collapsed: 4.5rem;
+}
+
+body {
+  --sidebar-w: var(--sidebar-w-expanded);
+}
+
+body.portal-sidebar-collapsed {
+  --sidebar-w: var(--sidebar-w-collapsed);
+}
+
 .portal-main {
   box-sizing: border-box;
-  width: calc(100% - 15rem);
+  width: calc(100% - var(--sidebar-w));
   max-width: 72rem;
-  margin: 0 auto 0 15rem;
+  margin: 0 0 0 var(--sidebar-w);
   padding: 2rem;
+  transition: width 0.2s ease, margin-left 0.2s ease;
+}
+
+.portal-main > header {
+  position: relative;
 }
 
 .portal-sidebar {
@@ -515,7 +533,7 @@ html.light .toast-error {
   z-index: 50;
   inset: 0 auto 0 0;
   display: flex;
-  width: 15rem;
+  width: var(--sidebar-w);
   height: 100vh;
   height: 100dvh;
   flex-direction: column;
@@ -704,14 +722,8 @@ html.light .toast-error {
 }
 
 body.portal-sidebar-collapsed .portal-sidebar {
-  width: 4.5rem;
   padding-right: 0.65rem;
   padding-left: 0.65rem;
-}
-
-body.portal-sidebar-collapsed .portal-main {
-  width: calc(100% - 4.5rem);
-  margin-left: 4.5rem;
 }
 
 body.portal-sidebar-collapsed .portal-sidebar-brand,
@@ -758,12 +770,19 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
 }
 
 @media (max-width: 1023px) {
-  .portal-main,
-  body.portal-sidebar-collapsed .portal-main {
+  body {
+    --sidebar-w: 0rem;
+  }
+
+  .portal-main {
     width: 100%;
-    max-width: none;
-    margin: 0;
-    padding: 4.75rem 1rem 1.5rem;
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 1rem 1rem 1.5rem;
+  }
+
+  .portal-main > header {
+    padding-top: 4rem;
   }
 
   .portal-sidebar,
@@ -781,10 +800,10 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
   }
 
   .portal-sidebar-menu {
-    position: fixed;
+    position: absolute;
     z-index: 49;
-    top: 0.85rem;
-    left: 0.85rem;
+    top: 1rem;
+    left: 1rem;
     display: inline-flex;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
   }
@@ -804,4 +823,15 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
   body.portal-drawer-open {
     overflow: hidden;
   }
+}
+
+.payroll-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.payroll-table {
+  min-width: 72rem;
 }
