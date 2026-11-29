@@ -309,24 +309,33 @@
           </div>
         </div>
 
+        <div class="payroll-table-controls flex flex-wrap items-center justify-between gap-3" aria-label="Payroll table controls">
+          <div id="payrollCategoryChips" class="flex flex-wrap gap-2" role="group" aria-label="Filter by category"></div>
+          <div class="flex items-center gap-3">
+            <p id="payrollTableResultCount" class="text-xs font-semibold text-muted" role="status" aria-live="polite">Showing 0 of 0</p>
+            <button type="button" data-clear-payroll-filters class="rounded-lg px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-brand transition-colors hover:bg-brand/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Clear filters</button>
+          </div>
+        </div>
+
         <!-- Table Container -->
         <div class="payroll-table-scroll overflow-x-auto rounded-2xl border border-line/70 shadow-2xl backdrop-blur-md">
           <table class="payroll-table w-full text-left text-xs text-fg-soft border-collapse">
-            <thead class="border-b border-line bg-inset/90 text-[10px] uppercase tracking-wider text-muted backdrop-blur-md sticky top-0 z-20">
+            <caption class="sr-only">Payroll records. Activate a column heading to sort. Focus a record row and press Enter or Space to show or hide its pay breakdown.</caption>
+            <thead id="payrollTableHead" class="border-b border-line bg-inset/90 text-[10px] uppercase tracking-wider text-muted backdrop-blur-md">
               <tr>
-                <th class="p-4 font-bold">Employee</th>
-                <th class="p-4 font-bold">Category</th>
-                <th class="p-4 font-bold">Period</th>
-                <th class="p-4 font-bold">Base Salary</th>
-                <th class="p-4 font-bold">Meal</th>
-                <th class="p-4 font-bold text-success">Insentif</th>
-                <th class="p-4 font-bold">Kerajinan</th>
-                <th class="p-4 font-bold">Loan Deduction</th>
-                <th class="p-4 font-bold">Kasbon Kantor</th>
-                <th class="p-4 font-bold">Remaining Loan</th>
-                <th class="p-4 font-black text-success">TOTAL WAGE</th>
-                <th class="p-4 font-bold">Submitted By</th>
-                <th class="p-4 text-center font-bold sticky right-0 bg-inset/95 border-l border-line shadow-md">Actions</th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold"><button type="button" class="payroll-sort-button" data-sort-key="workerName">Employee <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold"><button type="button" class="payroll-sort-button" data-sort-key="workerType">Category <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold"><button type="button" class="payroll-sort-button" data-sort-key="recordMonth">Period <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold"><button type="button" class="payroll-sort-button" data-sort-key="baseSalary">Base Salary <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold"><button type="button" class="payroll-sort-button" data-sort-key="meal">Meal <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold text-success"><button type="button" class="payroll-sort-button" data-sort-key="insentif">Insentif <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold"><button type="button" class="payroll-sort-button" data-sort-key="kerajinan">Kerajinan <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold"><button type="button" class="payroll-sort-button" data-sort-key="potonganKasbon">Loan Deduction <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold"><button type="button" class="payroll-sort-button" data-sort-key="kasbonKantor">Kasbon Kantor <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold"><button type="button" class="payroll-sort-button" data-sort-key="sisaKasbon">Remaining Loan <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-black text-success"><button type="button" class="payroll-sort-button" data-sort-key="totalWage">TOTAL WAGE <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 font-bold"><button type="button" class="payroll-sort-button" data-sort-key="submittedBy">Submitted By <span aria-hidden="true">↕</span></button></th>
+                <th scope="col" aria-sort="none" class="p-4 text-center font-bold sticky right-0 bg-inset/95 border-l border-line shadow-md"><button type="button" class="payroll-sort-button" data-sort-key="actions">Actions <span aria-hidden="true">↕</span></button></th>
               </tr>
             </thead>
             <tbody id="payrollTableBody" class="divide-y divide-line/60 bg-panel/30"></tbody>
