@@ -36,6 +36,7 @@
   </script>
 
   <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" referrerpolicy="no-referrer"></script>
 
   <style>
     :root { color-scheme: dark; --c-base: 10 10 11; --c-panel: 22 22 24; --c-inset: 14 14 16; --c-line: 40 40 44; --c-line-soft: 63 63 70; --c-fg: 250 250 250; --c-fg-soft: 212 212 216; --c-muted: 161 161 170; --c-dim: 113 113 122; --c-brand: 239 68 68; --c-brand-solid: 220 38 38; --c-success: 52 211 153; --c-success-solid: 16 185 129; --c-warn: 251 191 36; --c-warn-solid: 217 119 6; --c-danger: 251 113 133; --c-danger-solid: 225 29 72; --glass: rgba(20,20,22,.94); --glow-brand: rgba(220,38,38,.10); --glow-success: rgba(16,185,129,.18); --glow-warn: rgba(245,158,11,.18); }
@@ -310,9 +311,14 @@
         </div>
 
         <div class="payroll-table-controls flex flex-wrap items-center justify-between gap-3" aria-label="Payroll table controls">
-          <div id="payrollCategoryChips" class="flex flex-wrap gap-2" role="group" aria-label="Filter by category"></div>
+          <button type="button" id="downloadAllPayslipsBtn" class="btn btn-success bulk-payslip-download" disabled aria-describedby="downloadAllPayslipsHint">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v12m0 0l4-4m-4 4l-4-4m-5 6v2a2 2 0 002 2h14a2 2 0 002-2v-2"/></svg>
+            <span id="downloadAllPayslipsText" aria-live="polite">Download All Payslips (.zip)</span>
+          </button>
+          <span id="downloadAllPayslipsHint" class="sr-only">Downloads payslips for the currently displayed workers.</span>
           <div class="flex items-center gap-3">
             <p id="payrollTableResultCount" class="text-xs font-semibold text-muted" role="status" aria-live="polite">Showing 0 of 0</p>
+            <button type="button" id="clearPayrollSortBtn" class="hidden rounded-lg px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-brand transition-colors hover:bg-brand/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Clear sort</button>
             <button type="button" data-clear-payroll-filters class="rounded-lg px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-brand transition-colors hover:bg-brand/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Clear filters</button>
           </div>
         </div>

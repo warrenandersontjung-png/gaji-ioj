@@ -285,6 +285,25 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   transform: none;
 }
 
+.bulk-payslip-download {
+  min-width: min(100%, 16rem);
+}
+
+.bulk-payslip-renderer {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 900px;
+  height: 1200px;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 40rem) {
+  .bulk-payslip-download { width: 100%; }
+}
+
 .btn-brand {
   background: rgb(var(--c-brand-solid));
   color: #ffffff;
