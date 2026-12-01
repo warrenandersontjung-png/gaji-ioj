@@ -513,6 +513,32 @@
 
     const downloadBtn = $('downloadPdfBtn'), downloadText = $('downloadBtnText'), pdfStage = $('pdfStage'), pdfStatus = $('pdfStatus'), pdfTemplate = $('pdfTemplate');
     function nextFrame() { return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); }
+
+    // Shared by the individual download and the dashboard's ZIP exporter. Keeping
+    // the rendering here ensures both exports always use the same payslip template.
+    window.exportPayslipImage = async function exportPayslipImage(record) {
+      if (!record) throw new Error('No payslip data to export.');
+      if (typeof window.html2canvas !== 'function') throw new Error('Image library failed to load.');
+      const scrollY = window.scrollY;
+      try {
+        buildPdfContent(record);
+        pdfStage.classList.add('is-open');
+        pdfStatus.classList.add('is-open');
+        window.scrollTo(0, 0);
+        void pdfStage.offsetHeight;
+        await nextFrame();
+        const canvas = await window.html2canvas(pdfTemplate, {
+          scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: 794,
+          x: 0, y: 0, scrollX: 0, scrollY: 0
+        });
+        const blob = await new Promise((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Could not encode payslip image.')), 'image/jpeg', 1.0));
+        return blob;
+      } finally {
+        pdfStage.classList.remove('is-open');
+        pdfStatus.classList.remove('is-open');
+        window.scrollTo(0, scrollY);
+      }
+    };
     
     downloadBtn.addEventListener('click', async () => {
       if (!data) { toast('No payslip data to export.', 'error'); return; }
@@ -521,50 +547,24 @@
       downloadBtn.disabled = true; 
       downloadText.textContent = 'Generating…';
       
-      const scrollY = window.scrollY; // Save current scroll
-
       try {
-        buildPdfContent(data); 
-        pdfStage.classList.add('is-open'); 
-        pdfStatus.classList.add('is-open');
-        
-        // Scroll exactly to top-left to avoid coordinate shifting in Chrome during capture
-        window.scrollTo(0, 0);
-        void pdfStage.offsetHeight; 
-        await nextFrame();
-        
         const safeName = (data.workerName || 'Employee').replace(/[^a-zA-Z0-9]/g, '_');
         const safePeriod = (data.recordMonth || 'Period').replace(/[^a-zA-Z0-9]/g, '_');
-        
-        // Render directly to canvas instead of PDF
-        const canvas = await window.html2canvas(pdfTemplate, {
-            scale: 2, 
-            useCORS: true, 
-            backgroundColor: '#ffffff', 
-            windowWidth: 794,
-            x: 0, 
-            y: 0, 
-            scrollX: 0, 
-            scrollY: 0 
-        });
-
-        // Convert the canvas straight into a high-quality JPEG Image
-        const imgData = canvas.toDataURL('image/jpeg', 1.0);
+        const image = await window.exportPayslipImage(data);
+        const imageUrl = URL.createObjectURL(image);
         
         // Force the browser to download it
         const link = document.createElement('a');
         link.download = `Slip_Gaji_${safeName}_${safePeriod}.jpg`;
-        link.href = imgData;
+        link.href = imageUrl;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(imageUrl), 0);
         
         toast('Payslip Image downloaded.', 'success');
       } catch (_err) { toast('Could not build the image.', 'error'); } 
       finally { 
-        pdfStage.classList.remove('is-open'); 
-        pdfStatus.classList.remove('is-open'); 
-        window.scrollTo(0, scrollY); // Restore user's previous scroll position
         downloadBtn.disabled = false; 
         downloadText.textContent = 'Download Image'; 
       }

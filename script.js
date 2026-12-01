@@ -40,6 +40,8 @@ const DEFAULT_ROSTER = {
 const $  = (id) => document.getElementById(id);
 const on = (el, evt, fn, opts) => el && el.addEventListener(evt, fn, opts);
 const state = { user: null, uid: null, role: null, isOwner: false, allowedCategories: [], roster: structuredClone(DEFAULT_ROSTER), wages: {}, records: [], inputs: [], pendingInputs: [] };
+let payrollWagesLoaded = false;
+let payrollRecordsLoaded = false;
 const pendingInputQueue = [];
 const queuedPendingInputIds = new Set();
 const processingPendingInputIds = new Set();
@@ -109,6 +111,7 @@ fillCategorySelect($('workerType'), { categories: getAvailableCategories() });
     $('lombokFormSection')?.classList.remove('hidden');
     $('adminInputsSection')?.remove();
   } else {
+    $('overviewSection')?.remove();
     $('ownerSection')?.remove();
     $('gajiPokokSettingsSection')?.remove();
     $('lombokFormSection')?.remove();
@@ -147,6 +150,7 @@ applySavedFilterState();
 (function setDefaultMonth() {
   const now = new Date(); const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   if ($('recordMonth')) $('recordMonth').value = ym; if ($('lombokRecordMonth')) $('lombokRecordMonth').value = ym;
+  if ($('overviewMonthFilter') && !$('overviewMonthFilter').value) $('overviewMonthFilter').value = ym;
   if ($('tablePeriodFilter') && !$('tablePeriodFilter').value) $('tablePeriodFilter').value = ym;
   if ($('adminInputsMonthFilter') && !$('adminInputsMonthFilter').value) $('adminInputsMonthFilter').value = ym;
 })();
@@ -553,6 +557,7 @@ if (state.isOwner) {
       map[name] = { defaultGajiPokok: x.defaultGajiPokok || 0, insentif: x.insentif || 0, uangMakan: x.uangMakan || 0, kasbonLama: x.kasbonLama || 0, potonganKasbon: x.potonganKasbon || 0, kasbonKantor: x.kasbonKantor || 0 };
     });
     state.wages = map;
+    payrollWagesLoaded = true;
     
     const selectedLombok = $('lombokWorker')?.value;
     if (selectedLombok && map[selectedLombok]) {
@@ -564,6 +569,7 @@ if (state.isOwner) {
         $('lombokKasbonKantorInput').value = '0';
     }
     scheduleRender();
+    renderOverview();
   }, (err) => {
     console.error('default_wages listener error:', err);
     toast(err?.code === 'permission-denied' ? 'Permission denied loading wages.' : 'Could not load wage data.', 'error');
@@ -573,7 +579,9 @@ if (state.isOwner) {
     state.records = snap.docs.map((d) => {
       const data = d.data(); const date = data.timestamp?.toDate ? data.timestamp.toDate() : new Date();
       return { id: d.id, ...data, dateISO: date.toISOString(), formattedDateTime: date.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) };
-    }); scheduleRender();
+    });
+    payrollRecordsLoaded = true;
+    scheduleRender(); renderOverview();
   }, (err) => {
     console.error('payroll_records listener error:', err);
     toast(err?.code === 'permission-denied' ? 'Permission denied loading payroll records.' : 'Could not load payroll records.', 'error');
@@ -659,6 +667,7 @@ function renderPendingInputAttention() {
   section.classList.toggle('hidden', pendingInputAttention.size === 0);
   if (pendingInputAttention.size === 0) {
     listEl.replaceChildren();
+    renderOverview();
     return;
   }
 
@@ -689,6 +698,7 @@ function renderPendingInputAttention() {
     frag.appendChild(row);
   }
   listEl.replaceChildren(frag);
+  renderOverview();
 }
 
 async function finalizePendingInput(inputId) {
@@ -902,6 +912,117 @@ if (!state.isOwner) {
 let renderScheduled = false;
 function scheduleRender() { if (renderScheduled) return; renderScheduled = true; requestAnimationFrame(() => { renderScheduled = false; renderPayrollTable(); }); }
 
+function getDisplayedPayrollRecords() {
+  const cat = $('tableCategoryFilter')?.value || 'ALL';
+  const search = $('tableSearchInput')?.value.trim().toLowerCase() || '';
+  const period = $('tablePeriodFilter')?.value || '';
+  return state.records.filter((record) => {
+    const isLombok = LOMBOK_NAMES.has(record.workerName);
+    const categoryMatches = cat === 'LOMBOK' ? isLombok : cat === 'ALL' || cat === 'SEP' ? true : record.workerType === cat;
+    return categoryMatches && (!period || record.recordMonth === period) && (!search || (record.workerName || '').toLowerCase().includes(search));
+  });
+}
+
+function setBulkPayslipButtonState({ working = false, current = 0, total = 0 } = {}) {
+  const button = $('downloadAllPayslipsBtn');
+  const label = $('downloadAllPayslipsText');
+  if (!button || !label) return;
+  const count = getDisplayedPayrollRecords().length;
+  button.disabled = working || count === 0;
+  label.textContent = working ? `Generating ZIP (${current}/${total})...` : 'Download All Payslips (.zip)';
+  button.title = count ? `Download ${count} displayed payslip${count === 1 ? '' : 's'} as a ZIP file` : 'No payslips match the current filters';
+}
+
+function filenameSafe(value, fallback = 'Payslip') {
+  const cleaned = String(value ?? '').trim().replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/\s+/g, '_').replace(/^\.+|\.+$/g, '');
+  return cleaned || fallback;
+}
+
+function zipPeriodLabel(records) {
+  const selected = $('tablePeriodFilter')?.value;
+  const periods = selected ? [selected] : [...new Set(records.map((record) => record.recordMonth).filter(Boolean))].sort();
+  if (!periods.length) return 'Undated';
+  const periodEnd = (month) => {
+    const [year, monthNumber] = month.split('-').map(Number);
+    return `${year}-${String(monthNumber).padStart(2, '0')}-${String(new Date(year, monthNumber, 0).getDate()).padStart(2, '0')}`;
+  };
+  return `${periods[0]}-01_to_${periodEnd(periods.at(-1))}`;
+}
+
+async function getBulkPayslipRenderer() {
+  const frame = document.createElement('iframe');
+  frame.className = 'bulk-payslip-renderer';
+  frame.title = 'Payslip renderer';
+  frame.setAttribute('aria-hidden', 'true');
+  frame.tabIndex = -1;
+  frame.src = 'worker-detail.html?bulkExport=1';
+  document.body.appendChild(frame);
+  const timeoutAt = Date.now() + 30000;
+  while (Date.now() < timeoutAt) {
+    try {
+      if (typeof frame.contentWindow?.exportPayslipImage === 'function') return frame;
+    } catch (_err) { /* wait for the same-origin document to finish loading */ }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  frame.remove();
+  throw new Error('The payslip renderer did not load. Check your connection and try again.');
+}
+
+async function downloadAllPayslips() {
+  const records = getDisplayedPayrollRecords();
+  if (!records.length) { toast('No payslips match the current filters.', 'error'); setBulkPayslipButtonState(); return; }
+  if (typeof window.JSZip !== 'function') { toast('ZIP library failed to load. Check your connection and try again.', 'error', 6000); return; }
+
+  const button = $('downloadAllPayslipsBtn');
+  const errors = [];
+  const rootName = `Payslips_${zipPeriodLabel(records)}`;
+  const zip = new window.JSZip();
+  const rootFolder = zip.folder(rootName);
+  const usedNames = new Set();
+  let renderer;
+  setBulkPayslipButtonState({ working: true, current: 0, total: records.length });
+  try {
+    renderer = await getBulkPayslipRenderer();
+    for (let index = 0; index < records.length; index += 1) {
+      const record = records[index];
+      setBulkPayslipButtonState({ working: true, current: index + 1, total: records.length });
+      try {
+        const settings = state.wages[record.workerName] || {};
+        const loan = resolveLoan(record, settings);
+        const payload = { ...settings, ...record, ...loan, isLombok: LOMBOK_NAMES.has(record.workerName), totalWage: calculateTotalWage(record, settings) };
+        const blob = await renderer.contentWindow.exportPayslipImage(payload);
+        const base = `Payslip_${filenameSafe(record.workerName, 'Employee')}_${filenameSafe(record.recordMonth, 'Period')}`;
+        let fileName = `${base}.jpg`, duplicate = 2;
+        while (usedNames.has(fileName.toLowerCase())) fileName = `${base}_${record.id ? filenameSafe(record.id) : duplicate++}.jpg`;
+        usedNames.add(fileName.toLowerCase());
+        rootFolder.file(fileName, blob);
+      } catch (error) {
+        console.error('Bulk payslip export failed:', record.workerName, error);
+        errors.push(record.workerName || `worker ${index + 1}`);
+      }
+    }
+    if (usedNames.size === 0) throw new Error('No payslips could be generated.');
+    setBulkPayslipButtonState({ working: true, current: records.length, total: records.length });
+    const archive = await zip.generateAsync({ type: 'blob' });
+    const url = URL.createObjectURL(archive);
+    const link = document.createElement('a');
+    link.href = url; link.download = `${rootName}.zip`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    if (errors.length) alert(`ZIP downloaded, but ${errors.length} payslip(s) could not be generated: ${errors.join(', ')}.`);
+    else toast(`${usedNames.size} payslip${usedNames.size === 1 ? '' : 's'} downloaded as a ZIP.`, 'success');
+  } catch (error) {
+    console.error('Bulk payslip ZIP failed:', error);
+    alert(error.message || 'Could not generate the payslip ZIP.');
+  } finally {
+    renderer?.remove();
+    if (button) button.disabled = false;
+    setBulkPayslipButtonState();
+  }
+}
+
+$('downloadAllPayslipsBtn')?.addEventListener('click', downloadAllPayslips);
+
 function parseYm(ym) {
   if (!ym) return null;
   const parts = String(ym).split('-');
@@ -919,7 +1040,171 @@ const monthShort = (ym) => {
   return d ? d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '—';
 };
 
-function renderPayrollTable() {
+const overviewNumberAnimations = new WeakMap();
+function animateNumber(element, fromValue, toValue) {
+  if (!element) return;
+  const from = Number(fromValue) || 0;
+  const to = Number(toValue) || 0;
+  const previous = overviewNumberAnimations.get(element);
+  if (Number(element.dataset.value) === to) return;
+  if (previous?.frameId) cancelAnimationFrame(previous.frameId);
+
+  const startValue = previous ? previous.current : from;
+  const format = element.dataset.numberFormat === 'currency'
+    ? rupiah
+    : (value) => nf.format(Math.round(value));
+  element.dataset.value = String(to);
+
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    element.textContent = format(to);
+    overviewNumberAnimations.set(element, { current: to, frameId: 0 });
+    return;
+  }
+
+  const startedAt = performance.now();
+  const animation = { current: startValue, frameId: 0 };
+  const update = (now) => {
+    const progress = Math.min((now - startedAt) / 800, 1);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    animation.current = startValue + (to - startValue) * eased;
+    element.textContent = format(animation.current);
+    if (progress < 1) {
+      animation.frameId = requestAnimationFrame(update);
+    } else {
+      animation.current = to;
+      animation.frameId = 0;
+      element.textContent = format(to);
+    }
+  };
+  overviewNumberAnimations.set(element, animation);
+  animation.frameId = requestAnimationFrame(update);
+}
+
+function navigateToPayrollTable(category) {
+  if (category !== undefined) {
+    const categoryFilter = $('tableCategoryFilter');
+    const optionExists = categoryFilter && Array.from(categoryFilter.options).some((option) => option.value === category);
+    if (!optionExists) {
+      toast(`Could not filter the payroll table for "${category}".`, 'error');
+      return;
+    }
+    categoryFilter.value = category;
+    categoryFilter.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  const tableTab = document.querySelector('.portal-nav-link[data-section="table"]');
+  if (tableTab) tableTab.click();
+  else window.location.hash = '#table';
+}
+
+function renderOverview() {
+  if (!state.isOwner || !$('overviewSection')) return;
+  const greeting = $('overviewGreeting');
+  const monthFilter = $('overviewMonthFilter');
+  if (!greeting || !monthFilter) return;
+  greeting.textContent = `Welcome, ${state.user || 'there'}`;
+
+  const selectedMonth = monthFilter.value;
+  if (!selectedMonth) return;
+  const monthRecords = state.records.filter((record) => record.recordMonth === selectedMonth);
+  const categoryTotals = new Map();
+  let netPayroll = 0;
+  for (const record of monthRecords) {
+    const netPay = calculateTotalWage(record, state.wages[record.workerName] || {});
+    netPayroll += netPay;
+    const category = record.workerType || 'Uncategorized';
+    categoryTotals.set(category, (categoryTotals.get(category) || 0) + netPay);
+  }
+
+  const totalElement = $('overviewTotalNetPayroll');
+  const totalValue = Number(totalElement?.dataset.value) || 0;
+  animateNumber(totalElement, totalValue, netPayroll);
+
+  const recordCountElement = $('overviewRecordCount');
+  const recordCount = Number(recordCountElement?.dataset.value) || 0;
+  animateNumber(recordCountElement, recordCount, monthRecords.length);
+
+  const attentionCard = $('overviewAttentionCard');
+  const attentionValueElement = $('overviewAttentionCount');
+  const attentionCheck = $('overviewAttentionCheck');
+  const attentionCount = pendingInputAttention.size;
+  if (attentionCount > 0) {
+    attentionCheck?.classList.add('hidden');
+    const previousCount = Number(attentionValueElement?.dataset.value) || 0;
+    animateNumber(attentionValueElement, previousCount, attentionCount);
+    attentionCard?.setAttribute('aria-label', `${attentionCount} input${attentionCount === 1 ? '' : 's'} need attention. Open the Payroll table.`);
+  } else {
+    const animation = attentionValueElement && overviewNumberAnimations.get(attentionValueElement);
+    if (animation?.frameId) cancelAnimationFrame(animation.frameId);
+    if (attentionValueElement) {
+      overviewNumberAnimations.delete(attentionValueElement);
+      attentionValueElement.dataset.value = '0';
+      attentionValueElement.textContent = 'None';
+    }
+    attentionCheck?.classList.remove('hidden');
+    attentionCard?.setAttribute('aria-label', 'No inputs need attention. Open the Payroll table.');
+  }
+
+  const sortedCategories = [...categoryTotals.entries()].sort((a, b) => b[1] - a[1]);
+  const chart = $('overviewChart');
+  const textList = $('overviewChartText');
+  const emptyState = $('overviewEmptyState');
+  if (!chart || !textList || !emptyState) return;
+  chart.replaceChildren();
+  textList.replaceChildren();
+
+  if (monthRecords.length === 0) {
+    emptyState.textContent = `No payroll records for ${monthLabel(selectedMonth)} yet.`;
+    emptyState.classList.remove('hidden');
+    chart.classList.add('hidden');
+    textList.classList.add('hidden');
+    chart.setAttribute('aria-label', `Net payroll by category. No payroll records for ${monthLabel(selectedMonth)}.`);
+    return;
+  }
+
+  emptyState.classList.add('hidden');
+  chart.classList.remove('hidden');
+  textList.classList.remove('hidden');
+  const topCategories = sortedCategories.slice(0, 3).map(([category, amount]) => `${category}: ${rupiah(amount)}`);
+  chart.setAttribute('aria-label', `Net payroll by category. Top categories: ${topCategories.join('; ')}.`);
+  const maxAbsoluteTotal = sortedCategories.reduce((max, [, amount]) => Math.max(max, Math.abs(amount)), 0);
+
+  sortedCategories.forEach(([category, amount], index) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'overview-category-row w-full rounded-xl p-3 text-left transition-colors hover:bg-panel/60';
+    row.setAttribute('aria-label', `Filter payroll table by ${category}. Net payroll: ${rupiah(amount)}.`);
+    row.addEventListener('click', () => navigateToPayrollTable(category));
+
+    const labels = document.createElement('span');
+    labels.className = 'mb-2 flex items-center justify-between gap-3 text-xs';
+    const name = document.createElement('span');
+    name.className = 'truncate font-semibold text-fg';
+    name.textContent = category;
+    const amountLabel = document.createElement('span');
+    amountLabel.className = 'shrink-0 font-mono font-semibold text-fg-soft';
+    amountLabel.textContent = rupiah(amount);
+    labels.append(name, amountLabel);
+
+    const track = document.createElement('span');
+    track.className = 'overview-chart-track block w-full';
+    track.setAttribute('aria-hidden', 'true');
+    const fill = document.createElement('span');
+    fill.className = 'overview-chart-fill block';
+    fill.style.width = `${maxAbsoluteTotal ? Math.abs(amount) / maxAbsoluteTotal * 100 : 0}%`;
+    fill.style.animationDelay = `${Math.min(index * 60, 300)}ms`;
+    track.appendChild(fill);
+
+    row.append(labels, track);
+    chart.appendChild(row);
+
+    const listItem = document.createElement('li');
+    listItem.textContent = `${category}: ${rupiah(amount)}`;
+    textList.appendChild(listItem);
+  });
+}
+
+function renderPayrollTableLegacy() {
   if (!state.isOwner || !$('payrollTableBody')) return;
   const cat = $('tableCategoryFilter').value, search = $('tableSearchInput').value.trim().toLowerCase(), period = $('tablePeriodFilter').value;
   const filtered = state.records.filter((r) => {
@@ -974,17 +1259,360 @@ function renderPayrollTable() {
   $('payrollTableFooter').innerHTML = `<tr class="bg-success/10 text-success"><td colspan="10" class="p-4 text-right text-[11px] font-extrabold uppercase tracking-wider">Grand Total Payroll Commitment</td><td class="p-4 font-mono text-sm font-extrabold text-success">${rupiah(grandTotal)}</td><td colspan="2" class="p-4 text-[10px] font-normal text-muted">${filtered.length} worker(s)</td></tr>`;
 }
 
+const PAYROLL_TABLE_SORT_KEY = 'payrollTableSort';
+const PAYROLL_TABLE_SORT_FIELDS = new Set([
+  'workerName', 'workerType', 'recordMonth', 'baseSalary', 'meal', 'insentif',
+  'kerajinan', 'potonganKasbon', 'kasbonKantor', 'sisaKasbon', 'totalWage',
+  'submittedBy', 'actions'
+]);
+const payrollNameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+function readPayrollTableSort() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PAYROLL_TABLE_SORT_KEY) || 'null');
+    if (saved && PAYROLL_TABLE_SORT_FIELDS.has(saved.key) && ['ascending', 'descending'].includes(saved.direction)) {
+      return { key: saved.key, direction: saved.direction };
+    }
+  } catch (_) { /* ignore unavailable or invalid session storage */ }
+  return { key: null, direction: 'ascending' };
+}
+let payrollSort = readPayrollTableSort();
+let payrollParityChecked = false;
+const expandedPayrollRows = new Set();
+
+function getPayrollTableValues(record) {
+  const settings = state.wages[record.workerName] || {};
+  const { potonganKasbon, kasbonKantor, sisaKasbon } = resolveLoan(record, settings);
+  const totalWage = calculateTotalWage(record, settings);
+  const kerajinanEligible = isKerajinanEligible(record);
+  let insentif = record.insentif !== undefined ? record.insentif : settings.insentif;
+  if (record.workerName === 'Tri Maharani' && record.metrics?.insentifOverride !== undefined) insentif = record.metrics.insentifOverride;
+
+  return {
+    workerName: record.workerName,
+    workerType: record.workerType,
+    recordMonth: record.recordMonth,
+    baseSalary: record.defaultGajiPokok !== undefined ? record.defaultGajiPokok : settings.defaultGajiPokok,
+    meal: record.uangMakan !== undefined ? record.uangMakan : settings.uangMakan,
+    insentif,
+    kerajinanEligible,
+    potonganKasbon,
+    kasbonKantor,
+    sisaKasbon,
+    totalWage,
+    submittedBy: record.submittedBy || '—',
+    formattedDateTime: record.formattedDateTime || '',
+    isLombok: LOMBOK_NAMES.has(record.workerName)
+  };
+}
+
+function checkPayrollParity() {
+  let differences = 0;
+  state.records.forEach((record) => {
+    const settings = state.wages[record.workerName] || {};
+    const legacyLoan = resolveLoan(record, settings);
+    const legacyValues = {
+      baseSalary: (record.defaultGajiPokok !== undefined ? record.defaultGajiPokok : settings.defaultGajiPokok) || 0,
+      meal: (record.uangMakan !== undefined ? record.uangMakan : settings.uangMakan) || 0,
+      insentif: (() => {
+        let value = record.insentif !== undefined ? record.insentif : settings.insentif;
+        if (record.workerName === 'Tri Maharani' && record.metrics?.insentifOverride !== undefined) value = record.metrics.insentifOverride;
+        return value || 0;
+      })(),
+      potonganKasbon: legacyLoan.potonganKasbon,
+      kasbonKantor: legacyLoan.kasbonKantor,
+      sisaKasbon: legacyLoan.sisaKasbon,
+      totalWage: calculateTotalWage(record, settings),
+      kerajinanEligible: isKerajinanEligible(record)
+    };
+    const values = getPayrollTableValues(record);
+    Object.entries(legacyValues).forEach(([field, legacyValue]) => {
+      const matches = field === 'kerajinanEligible'
+        ? legacyValue === values[field]
+        : rupiah(legacyValue) === rupiah(values[field]);
+      if (!matches) {
+        differences += 1;
+        console.error('payroll parity mismatch', { worker: record.workerName, field, legacyValue, helperValue: values[field] });
+      }
+    });
+  });
+  if (differences === 0) console.log('payroll parity OK', state.records.length);
+}
+
+function savePayrollTableSort() {
+  try {
+    sessionStorage.setItem(PAYROLL_TABLE_SORT_KEY, JSON.stringify(payrollSort));
+  } catch (_) { /* ignore unavailable session storage */ }
+}
+
+function makePayrollCell(className, value) {
+  const cell = document.createElement('td');
+  cell.className = className;
+  cell.textContent = value;
+  return cell;
+}
+
+function clearPayrollFilters() {
+  $('tablePeriodFilter').value = '';
+  $('tableCategoryFilter').value = 'ALL';
+  $('tableSearchInput').value = '';
+  persistAndRender();
+}
+
+function syncPayrollCategoryOptions() {
+  const categoryFilter = $('tableCategoryFilter');
+  if (!categoryFilter) return;
+  const categories = [...new Set(state.records.map((record) => record.workerType).filter(Boolean))]
+    .sort((a, b) => payrollNameCollator.compare(a, b));
+  for (const category of categories) {
+    if (!Array.from(categoryFilter.options).some((option) => option.value === category)) {
+      categoryFilter.add(new Option(category, category));
+    }
+  }
+}
+
+function comparePayrollTableEntries(left, right) {
+  const key = payrollSort.key;
+  if (!key) return left.index - right.index;
+
+  const leftValue = key === 'actions' ? left.record.id : key === 'kerajinan' ? left.values.kerajinanEligible : left.values[key];
+  const rightValue = key === 'actions' ? right.record.id : key === 'kerajinan' ? right.values.kerajinanEligible : right.values[key];
+  const numericKeys = new Set(['baseSalary', 'meal', 'insentif', 'kerajinan', 'potonganKasbon', 'kasbonKantor', 'sisaKasbon', 'totalWage']);
+  const comparison = numericKeys.has(key)
+    ? (Number(leftValue) || 0) - (Number(rightValue) || 0)
+    : payrollNameCollator.compare(String(leftValue || ''), String(rightValue || ''));
+  if (comparison === 0) return left.index - right.index;
+  return payrollSort.direction === 'ascending' ? comparison : -comparison;
+}
+
+function createPayrollDetailRow(record, values) {
+  const detail = document.createElement('tr');
+  detail.id = `payroll-detail-${encodeURIComponent(record.id)}`;
+  detail.dataset.detailFor = record.id;
+  detail.className = 'payroll-detail-row border-b border-line/40 bg-inset/60';
+  const cell = document.createElement('td');
+  cell.colSpan = 13;
+  cell.className = 'px-4 py-4 sm:px-6';
+  const heading = document.createElement('h3');
+  heading.className = 'mb-3 text-[10px] font-bold uppercase tracking-wider text-muted';
+  heading.textContent = `Pay breakdown · ${values.workerName || 'Worker'}`;
+  const list = document.createElement('dl');
+  list.className = 'grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8';
+  const amounts = [
+    ['Base pay', values.baseSalary || 0],
+    ['Meal', values.meal || 0],
+    ['Kerajinan bonus', values.kerajinanEligible ? BONUS_KERAJINAN : 0],
+    ['Incentive', values.insentif || 0],
+    ['Loan deduction', values.potonganKasbon],
+    ['Kasbon kantor', values.kasbonKantor],
+    ['Remaining loan', values.sisaKasbon],
+    ['Net pay', values.totalWage]
+  ];
+  for (const [label, amount] of amounts) {
+    const item = document.createElement('div');
+    item.className = 'min-w-0';
+    const term = document.createElement('dt');
+    term.className = 'text-[9px] font-semibold uppercase tracking-wide text-muted';
+    term.textContent = label;
+    const value = document.createElement('dd');
+    value.className = 'mt-1 break-words font-mono text-xs font-semibold text-fg';
+    value.textContent = rupiah(amount);
+    item.append(term, value);
+    list.appendChild(item);
+  }
+  cell.append(heading, list);
+  detail.appendChild(cell);
+  return detail;
+}
+
+function togglePayrollRow(row) {
+  const recordId = row.dataset.recordId;
+  const record = state.records.find((item) => item.id === recordId);
+  if (!record) return;
+  const expanded = !expandedPayrollRows.has(recordId);
+  row.setAttribute('aria-expanded', String(expanded));
+  if (expanded) {
+    expandedPayrollRows.add(recordId);
+    row.setAttribute('aria-controls', `payroll-detail-${encodeURIComponent(recordId)}`);
+    row.after(createPayrollDetailRow(record, getPayrollTableValues(record)));
+  } else {
+    expandedPayrollRows.delete(recordId);
+    row.removeAttribute('aria-controls');
+    if (row.nextElementSibling?.dataset.detailFor === recordId) row.nextElementSibling.remove();
+  }
+}
+
+function renderPayrollTable() {
+  if (!state.isOwner || !$('payrollTableBody')) return;
+  const cat = $('tableCategoryFilter').value;
+  const search = $('tableSearchInput').value.trim().toLowerCase();
+  const period = $('tablePeriodFilter').value;
+  const filtered = state.records.filter((record) => {
+    const isLombok = LOMBOK_NAMES.has(record.workerName);
+    const categoryMatches = cat === 'LOMBOK' ? isLombok : cat === 'ALL' || cat === 'SEP' ? true : record.workerType === cat;
+    return categoryMatches && (!period || record.recordMonth === period) && (!search || (record.workerName || '').toLowerCase().includes(search));
+  });
+  const entries = filtered.map((record, index) => ({ record, values: getPayrollTableValues(record), index }));
+  const sorted = entries.slice().sort(comparePayrollTableEntries);
+
+  $('summarySubtext').textContent = cat === 'LOMBOK'
+    ? (period ? `Lombok-only commitment for ${monthLabel(period)}.` : 'Total Lombok payroll commitment across all recorded periods.')
+    : (period ? `Total net payroll commitment for ${monthLabel(period)}.` : 'Total net payroll commitment across all recorded periods.');
+  $('payrollTableResultCount').textContent = `Showing ${filtered.length} of ${state.records.length}`;
+  $('clearPayrollSortBtn')?.classList.toggle('hidden', !payrollSort.key);
+  syncPayrollCategoryOptions();
+
+  document.querySelectorAll('.payroll-sort-button').forEach((button) => {
+    const active = button.dataset.sortKey === payrollSort.key;
+    const header = button.closest('th');
+    if (header) header.setAttribute('aria-sort', active ? payrollSort.direction : 'none');
+    const arrow = button.querySelector('[aria-hidden="true"]');
+    if (arrow) arrow.textContent = active ? payrollSort.direction === 'ascending' ? '↑' : '↓' : '↕';
+    const label = button.firstChild?.textContent?.trim() || 'column';
+    button.setAttribute('aria-label', active
+      ? `Sort by ${label}; currently ${payrollSort.direction}. Activate to ${payrollSort.direction === 'ascending' ? 'reverse the order' : 'clear the sort'}.`
+      : `Sort by ${label} in ascending order.`);
+  });
+
+  const body = $('payrollTableBody');
+  const footer = $('payrollTableFooter');
+  if (sorted.length === 0) {
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 13;
+    cell.className = 'p-10 text-center text-xs text-dim';
+    const message = document.createElement('p');
+    message.textContent = 'No records match these filters';
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.dataset.clearPayrollFilters = '';
+    clear.className = 'mt-3 rounded-lg border border-brand/40 bg-brand/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
+    clear.textContent = 'Clear filters';
+    cell.append(message, clear); row.appendChild(cell); body.replaceChildren(row); footer.replaceChildren();
+    $('grandTotalWageDisplay').textContent = 'Rp 0';
+    $('grandTotalRecordCount').textContent = '0 Submissions Included';
+  } else {
+    const fragment = document.createDocumentFragment();
+    let grandTotal = 0;
+    let ordered = sorted;
+    const monthCounts = new Map();
+    if (!payrollSort.key) {
+      const monthGroups = new Map();
+      sorted.forEach((entry) => {
+        const label = monthLabel(entry.record.recordMonth);
+        if (!monthGroups.has(label)) monthGroups.set(label, []);
+        monthGroups.get(label).push(entry);
+      });
+      monthGroups.forEach((groupEntries, label) => monthCounts.set(label, groupEntries.length));
+      ordered = [...monthGroups.values()].flat();
+    }
+    let lastMonthLabel = null;
+    ordered.forEach(({ record, values }) => {
+      if (!payrollSort.key) {
+        const label = monthLabel(record.recordMonth);
+        if (label !== lastMonthLabel) {
+          lastMonthLabel = label;
+          const headRow = document.createElement('tr');
+          headRow.className = 'border-y border-line bg-inset';
+          const headCell = document.createElement('td');
+          headCell.colSpan = 13;
+          headCell.className = 'px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-brand';
+          const monthTotal = monthCounts.get(label);
+          headCell.textContent = `${label} — ${monthTotal} submission${monthTotal === 1 ? '' : 's'}`;
+          headRow.appendChild(headCell);
+          fragment.appendChild(headRow);
+        }
+      }
+      grandTotal += values.totalWage;
+      const row = document.createElement('tr');
+      row.dataset.recordId = record.id;
+      row.className = `payroll-record-row group border-b border-line/40 transition-colors hover:bg-panel/40${values.isLombok ? ' bg-warn/[0.03]' : ''}`;
+      row.tabIndex = 0;
+      const expanded = expandedPayrollRows.has(record.id);
+      row.setAttribute('aria-expanded', String(expanded));
+      row.setAttribute('aria-label', `${values.workerName || 'Worker'}, ${values.workerType || 'Uncategorized'}, ${monthShort(values.recordMonth)}. Press Enter or Space to toggle pay breakdown.`);
+      if (expanded) row.setAttribute('aria-controls', `payroll-detail-${encodeURIComponent(record.id)}`);
+
+      const employee = makePayrollCell('px-3 py-3 font-medium text-fg transition-colors group-hover:text-brand', values.workerName);
+      if (values.isLombok) {
+        const badge = document.createElement('span');
+        badge.className = 'ml-2 inline-block align-middle rounded border border-warn/50 bg-warn/15 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-warn';
+        badge.textContent = 'Lombok'; employee.appendChild(badge);
+      }
+      const category = makePayrollCell('px-3 py-3', '');
+      const categoryBadge = document.createElement('span');
+      categoryBadge.className = 'rounded-lg border border-line bg-panel/70 px-2 py-1 text-[10px] font-semibold text-fg-soft whitespace-nowrap';
+      categoryBadge.textContent = values.workerType; category.appendChild(categoryBadge);
+      const kerajinan = makePayrollCell('px-3 py-3 whitespace-nowrap', '');
+      const kerajinanBadge = document.createElement('span');
+      kerajinanBadge.className = values.kerajinanEligible ? 'rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success' : 'rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 text-[10px] font-semibold text-danger';
+      kerajinanBadge.textContent = values.kerajinanEligible ? 'Yes' : 'No'; kerajinan.appendChild(kerajinanBadge);
+      row.append(
+        employee, category,
+        makePayrollCell('px-3 py-3 font-mono text-[11px] text-brand whitespace-nowrap', monthShort(values.recordMonth)),
+        makePayrollCell(`px-3 py-3 font-mono ${values.baseSalary ? 'font-semibold text-warn' : 'text-dim'}`, rupiah(values.baseSalary || 0)),
+        makePayrollCell(`px-3 py-3 font-mono ${values.meal ? 'font-semibold text-success' : 'text-dim'}`, rupiah(values.meal || 0)),
+        makePayrollCell('px-3 py-3 font-mono font-semibold text-success', rupiah(values.insentif || 0)), kerajinan,
+        makePayrollCell('px-3 py-3 font-mono font-semibold text-danger', rupiah(values.potonganKasbon)),
+        makePayrollCell('px-3 py-3 font-mono font-semibold text-danger', rupiah(values.kasbonKantor)),
+        makePayrollCell('px-3 py-3 font-mono font-semibold text-warn', rupiah(values.sisaKasbon)),
+        makePayrollCell('px-3 py-3 bg-success/10 font-mono font-bold text-success', rupiah(values.totalWage))
+      );
+      const submitted = makePayrollCell('px-3 py-3 text-[10px] text-muted whitespace-nowrap', '');
+      const submitter = document.createElement('span'); submitter.className = 'font-medium text-fg-soft'; submitter.textContent = values.submittedBy;
+      const timestamp = document.createElement('span'); timestamp.className = 'font-mono text-[9px] text-dim'; timestamp.textContent = values.formattedDateTime;
+      submitted.append(submitter, document.createElement('br'), timestamp); row.appendChild(submitted);
+      const actions = makePayrollCell('px-3 py-3 text-center space-x-2 whitespace-nowrap sticky right-0 backdrop-blur-md bg-base/90 border-l border-line shadow-[-10px_0_15px_-3px_rgba(0,0,0,0.1)]', '');
+      const view = document.createElement('button'); view.type = 'button'; view.className = 'view-btn rounded-lg border border-brand/40 bg-brand/10 px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-brand transition-all hover:bg-brand/25 active:scale-95'; view.dataset.id = record.id; view.title = 'View Payslip'; view.textContent = 'View';
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'delete-btn inline-block rounded-lg border border-danger/40 bg-danger/10 px-2 py-1.5 align-middle text-[10px] font-bold uppercase tracking-wider text-danger transition-all hover:bg-danger/25 active:scale-95'; remove.dataset.id = record.id; remove.dataset.name = record.workerName; remove.dataset.period = monthShort(record.recordMonth); remove.title = 'Delete submission'; remove.textContent = 'Delete';
+      view.setAttribute('aria-label', `View payslip for ${values.workerName || 'worker'}`);
+      remove.setAttribute('aria-label', `Delete submission for ${values.workerName || 'worker'}`);
+      actions.append(view, remove); row.appendChild(actions);
+
+      fragment.appendChild(row);
+      if (expanded) fragment.appendChild(createPayrollDetailRow(record, values));
+    });
+    body.replaceChildren(fragment);
+    $('grandTotalWageDisplay').textContent = rupiah(grandTotal);
+    $('grandTotalRecordCount').textContent = `${sorted.length} Submission${sorted.length === 1 ? '' : 's'} Included`;
+    const footerRow = document.createElement('tr'); footerRow.className = 'bg-success/10 text-success';
+    const footerLabel = document.createElement('td'); footerLabel.colSpan = 10; footerLabel.className = 'p-4 text-right text-[11px] font-extrabold uppercase tracking-wider'; footerLabel.textContent = 'Grand Total Payroll Commitment';
+    const footerTotal = makePayrollCell('p-4 font-mono text-sm font-extrabold text-success', rupiah(grandTotal));
+    const footerCount = document.createElement('td'); footerCount.colSpan = 2; footerCount.className = 'p-4 text-[10px] font-normal text-muted'; footerCount.textContent = `${sorted.length} worker(s)`;
+    footerRow.append(footerLabel, footerTotal, footerCount); footer.replaceChildren(footerRow);
+  }
+
+  if (!payrollParityChecked && payrollWagesLoaded && payrollRecordsLoaded) {
+    payrollParityChecked = true;
+    checkPayrollParity();
+  }
+  setBulkPayslipButtonState();
+}
+
 if (state.isOwner) {
   $('payrollTableBody')?.addEventListener('click', (e) => {
-    const deleteBtn = e.target.closest('.delete-btn');
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+    const deleteBtn = target.closest('.delete-btn');
     if (deleteBtn) { e.stopPropagation(); deletePayrollRecord(deleteBtn.dataset.id, deleteBtn.dataset.name, deleteBtn.dataset.period); return; }
-    
-    const viewBtn = e.target.closest('.view-btn');
-    if (viewBtn) { 
-      e.stopPropagation(); 
-      const record = state.records.find((r) => r.id === viewBtn.dataset.id); 
-      if (record) openPayslip(record); 
+
+    const viewBtn = target.closest('.view-btn');
+    if (viewBtn) {
+      e.stopPropagation();
+      const record = state.records.find((r) => r.id === viewBtn.dataset.id);
+      if (record) openPayslip(record);
+      return;
     }
+
+    if (target.closest('button, a, input, select, textarea')) return;
+    const row = target.closest('tr.payroll-record-row');
+    if (row) togglePayrollRow(row);
+  });
+  $('payrollTableBody')?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target instanceof Element ? e.target.closest('tr.payroll-record-row') : null;
+    if (!row || e.target !== row) return;
+    e.preventDefault();
+    togglePayrollRow(row);
   });
 }
 
@@ -1032,6 +1660,26 @@ function persistAndRender() { writeFilterState(); renderPayrollTable(); }
 const persistAndRenderDebounced = debounce(persistAndRender, 180);
 on($('tablePeriodFilter'), 'change', persistAndRender); on($('tableCategoryFilter'), 'change', persistAndRender); on($('tableSearchInput'), 'input', persistAndRenderDebounced);
 on($('clearPeriodFilterBtn'), 'click', () => { $('tablePeriodFilter').value = ''; persistAndRender(); });
+on($('payrollTableHead'), 'click', (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  const button = target?.closest('.payroll-sort-button');
+  if (!button) return;
+  const key = button.dataset.sortKey;
+  if (!PAYROLL_TABLE_SORT_FIELDS.has(key)) return;
+  if (payrollSort.key === key && payrollSort.direction === 'descending') payrollSort = { key: null, direction: 'ascending' };
+  else payrollSort = { key, direction: payrollSort.key === key && payrollSort.direction === 'ascending' ? 'descending' : 'ascending' };
+  savePayrollTableSort();
+  renderPayrollTable();
+});
+on($('clearPayrollSortBtn'), 'click', () => {
+  payrollSort = { key: null, direction: 'ascending' };
+  savePayrollTableSort();
+  renderPayrollTable();
+});
+on($('ownerSection'), 'click', (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('[data-clear-payroll-filters]')) clearPayrollFilters();
+});
 
 /* ==========================================================================
    Roster modal
@@ -1108,3 +1756,6 @@ async function removeWorkerFromRoster(cat, name) {
 })();
 
 initializeSidebar({ role: state.role, displayName: state.user, currentSection: 'dashboard' });
+on($('overviewMonthFilter'), 'change', renderOverview);
+$('overviewAttentionCard')?.addEventListener('click', () => navigateToPayrollTable());
+renderOverview();

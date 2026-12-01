@@ -39,6 +39,33 @@ body {
   animation: shake-horizontal 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
+.overview-chart-track {
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: rgba(var(--c-line) / 0.7);
+}
+
+.overview-chart-fill {
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left;
+  border-radius: inherit;
+  background: rgb(var(--c-brand));
+  animation: overview-chart-grow 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes overview-chart-grow {
+  to { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overview-chart-fill {
+    transform: none;
+    animation: none;
+  }
+}
+
 /* ==========================================================================
    Panel Components
    ========================================================================== */
@@ -256,6 +283,25 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   opacity: 0.5;
   cursor: not-allowed;
   transform: none;
+}
+
+.bulk-payslip-download {
+  min-width: min(100%, 16rem);
+}
+
+.bulk-payslip-renderer {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 900px;
+  height: 1200px;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 40rem) {
+  .bulk-payslip-download { width: 100%; }
 }
 
 .btn-brand {
@@ -812,4 +858,94 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
 
 .payroll-table {
   min-width: 72rem;
+}
+
+.payroll-table-scroll {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+#payrollTableHead {
+  background: rgb(var(--c-inset) / 0.96);
+}
+
+#payrollTableHead th {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgb(var(--c-inset) / 0.96);
+}
+
+.payroll-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.payroll-sort-button:hover,
+.payroll-sort-button:focus-visible {
+  color: rgb(var(--c-brand));
+  outline: none;
+}
+
+.payroll-sort-button:focus-visible {
+  box-shadow: 0 0 0 2px rgb(var(--c-brand));
+  border-radius: 0.25rem;
+}
+
+.payroll-category-chip {
+  border: 1px solid rgb(var(--c-line) / 0.8);
+  border-radius: 9999px;
+  background: rgb(var(--c-panel) / 0.6);
+  padding: 0.25rem 0.75rem;
+  color: rgb(var(--c-muted));
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.payroll-category-chip:hover,
+.payroll-category-chip:focus-visible {
+  border-color: rgb(var(--c-brand) / 0.6);
+  color: rgb(var(--c-brand));
+}
+
+.payroll-category-chip:focus-visible {
+  outline: 2px solid rgb(var(--c-brand));
+  outline-offset: 2px;
+}
+
+.payroll-category-chip[aria-pressed="true"] {
+  border-color: rgb(var(--c-brand) / 0.65);
+  background: rgb(var(--c-brand) / 0.15);
+  color: rgb(var(--c-brand));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .payroll-category-chip {
+    transition: none;
+  }
+}
+
+.payroll-record-row:hover {
+  background-color: rgb(var(--c-panel) / 0.65);
+}
+
+.payroll-record-row:focus-visible {
+  outline: 2px solid rgb(var(--c-brand));
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .payroll-record-row,
+  .payroll-category-chip {
+    transition: none !important;
+  }
 }
