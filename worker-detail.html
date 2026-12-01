@@ -306,7 +306,6 @@
     function isLombok(rec) { return !!(rec?.isLombok || LOMBOK_NAMES.has(rec?.workerName)); }
     function isKerajinanEligible(rec) { 
       if (isLombok(rec)) return false; 
-      if (rec.workerType === 'Sales HPZ' && rec.workerName === 'Richard Antonius') return false;
       return rec.hasKerajinanBonus === true || rec.hasKerajinanBonus === 'true'; 
     }
 
@@ -320,7 +319,7 @@
           return gajiPokok + uangMakan + insentif + bonusKerajinan + gpsBonus - deductions;
         }
         case 'Sales HPZ': {
-          if (rec.workerName === 'Richard Antonius') return uangMakan + (m.sales2MonthsAgo || 0) * RATES.salesCommission - deductions;
+          if (rec.workerName === 'Richard Antonius') return uangMakan + bonusKerajinan + (m.sales2MonthsAgo || 0) * RATES.salesCommission - deductions;
           return gajiPokok + uangMakan + insentif + bonusKerajinan - deductions;
         }
         case 'Mekanik HPZ': {
@@ -355,7 +354,7 @@
       if (!isCommissionSales && insentifValue > 0) { insentifRow.classList.remove('hidden'); insentifRow.classList.add('flex'); $('insentifDisplay').textContent = rupiah(insentifValue); } else { insentifRow.classList.add('hidden'); insentifRow.classList.remove('flex'); }
 
       const kerajinanRow = $('kerajinanRow');
-      const kerajinanVisible = !isCommissionSales && !lombok;
+      const kerajinanVisible = !lombok;
       kerajinanRow.classList.toggle('hidden', !kerajinanVisible); kerajinanRow.classList.toggle('flex', kerajinanVisible);
       if (kerajinanVisible) {
         const badge = $('kerajinanBadge');
@@ -382,7 +381,8 @@
           break;
         case 'Sales HPZ': 
           if (record.workerName === 'Richard Antonius') {
-              variableAmt = (m.sales2MonthsAgo || 0) * RATES.salesCommission; $('metricsText').textContent = `2-month ago sales: ${rupiah(m.sales2MonthsAgo || 0)} (1% commission)`; $('variableBonusLabel').textContent = 'Komisi Penjualan (1%)'; 
+              const commissionPeriod = periodDate ? new Date(periodDate.getFullYear(), periodDate.getMonth() - 2, 1).toLocaleDateString('en-US', { month: 'long' }) : 'two months before payroll';
+              variableAmt = (m.sales2MonthsAgo || 0) * RATES.salesCommission; $('metricsText').textContent = `${commissionPeriod} sales: ${rupiah(m.sales2MonthsAgo || 0)} (1% commission)`; $('variableBonusLabel').textContent = `Komisi Penjualan (1% · ${commissionPeriod})`;
           } else {
               metricsBox.classList.add('hidden'); varRow.classList.add('hidden'); varRow.classList.remove('flex');
           }
@@ -448,7 +448,7 @@
       const pdfPeriodDate = parseYm(record.recordMonth);
       $('pdfPeriod').textContent = pdfPeriodDate ? pdfPeriodDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '—';
       
-      $('pdfKerajinanStatus').textContent = isCommissionSales ? 'N/A (commission based)' : (lombok ? 'N/A (Lombok — no punctuality bonus)' : (isKerajinanEligible(record) ? `Eligible (+${rupiah(BONUS_KERAJINAN)})` : 'Ineligible'));
+      $('pdfKerajinanStatus').textContent = lombok ? 'N/A (Lombok — no punctuality bonus)' : (isKerajinanEligible(record) ? `Eligible (+${rupiah(BONUS_KERAJINAN)})` : 'Ineligible');
       const issue = record.timestamp?.toDate ? record.timestamp.toDate() : (record.dateISO ? new Date(record.dateISO) : new Date());
       $('pdfIssueDate').textContent = issue.toLocaleDateString('en-US', { day: '2-digit', month: 'long', year: 'numeric' });
       $('pdfFooterRef').textContent = `PAY-${(record.recordMonth || '').replace('-', '')}-${(record.workerName || 'X').replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase()}`;
@@ -457,7 +457,7 @@
       if (!isCommissionSales) earnings.push(['Gaji Pokok (Base Salary)', Number(record.defaultGajiPokok || 0)]);
       earnings.push(['Uang Makan (Meal Allowance)', Number(record.uangMakan || 0)]);
       if (!isCommissionSales && insentifValue > 0) earnings.push(['Insentif (Incentive)', insentifValue]);
-      if (!isCommissionSales && !lombok && isKerajinanEligible(record)) earnings.push(['Bonus Kerajinan (Punctuality)', BONUS_KERAJINAN]);
+      if (!lombok && isKerajinanEligible(record)) earnings.push(['Bonus Kerajinan (Punctuality)', BONUS_KERAJINAN]);
 
       switch (record.workerType) {
         case 'Admin GPS': 
@@ -465,7 +465,8 @@
           break;
         case 'Sales HPZ': 
           if (record.workerName === 'Richard Antonius') {
-              earnings.push([`Komisi Penjualan 1% (${rupiah(m.sales2MonthsAgo || 0)})`, Math.round((m.sales2MonthsAgo || 0) * RATES.salesCommission)]); 
+              const commissionPeriod = pdfPeriodDate ? new Date(pdfPeriodDate.getFullYear(), pdfPeriodDate.getMonth() - 2, 1).toLocaleDateString('en-US', { month: 'long' }) : 'two months before payroll';
+              earnings.push([`Komisi Penjualan 1% — ${commissionPeriod} (${rupiah(m.sales2MonthsAgo || 0)})`, Math.round((m.sales2MonthsAgo || 0) * RATES.salesCommission)]);
           }
           break;
         case 'Mekanik HPZ': 
@@ -650,13 +651,11 @@
     
     $('editWorkerCategory').addEventListener('change', (e) => { 
         renderEditMetrics(e.target.value, $('editWorkerName').value.trim(), data?.metrics || {}); 
-        const isComm = e.target.value === 'Sales HPZ' && $('editWorkerName').value.trim() === 'Richard Antonius';
-        kerajinanWrap.classList.toggle('hidden', data?.isLombok || isComm); 
+        kerajinanWrap.classList.toggle('hidden', data?.isLombok);
     });
     $('editWorkerName').addEventListener('input', (e) => {
         renderEditMetrics($('editWorkerCategory').value, e.target.value.trim(), data?.metrics || {});
-        const isComm = $('editWorkerCategory').value === 'Sales HPZ' && e.target.value.trim() === 'Richard Antonius';
-        kerajinanWrap.classList.toggle('hidden', data?.isLombok || isComm); 
+        kerajinanWrap.classList.toggle('hidden', data?.isLombok);
     });
 
     function populateEditForm(record) {
@@ -666,8 +665,7 @@
       $('editKasbonKantor').value = formatMoney(record.kasbonKantor || 0); $('editKasbonLama').value = formatMoney(record.kasbonLama || 0);
       $('editKerajinanBonus').value = (record.hasKerajinanBonus === true || record.hasKerajinanBonus === 'true') ? 'true' : 'false';
       
-      const isComm = record.workerType === 'Sales HPZ' && record.workerName === 'Richard Antonius';
-      kerajinanWrap.classList.toggle('hidden', isLombok(record) || isComm); 
+      kerajinanWrap.classList.toggle('hidden', isLombok(record));
       renderEditMetrics(record.workerType || CATEGORIES[0], record.workerName, record.metrics || {});
     }
 
@@ -680,8 +678,7 @@
       const newGajiPokok = parseMoney($('editGajiPokok').value), newUangMakan = parseMoney($('editUangMakan').value), newInsentif = parseMoney($('editInsentif').value), rawPotongan = parseMoney($('editPotonganKasbon').value), newKasbonKantor = parseMoney($('editKasbonKantor').value), newKasbonLama = parseMoney($('editKasbonLama').value);
       const lombokTarget = data.isLombok || LOMBOK_NAMES.has(newWorkerName);
       
-      const isCommissionSales = newWorkerCategory === 'Sales HPZ' && newWorkerName === 'Richard Antonius';
-      const newKerajinan = (lombokTarget || isCommissionSales) ? false : ($('editKerajinanBonus').value === 'true');
+      const newKerajinan = lombokTarget ? false : ($('editKerajinanBonus').value === 'true');
       
       const newPotongan = newKasbonLama > 0 ? Math.min(rawPotongan, newKasbonLama) : 0;
       const newMetrics = {};
