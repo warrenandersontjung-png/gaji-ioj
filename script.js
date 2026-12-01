@@ -179,7 +179,7 @@ const lombokField = (id, label, { type = 'number', value = '0', money = false, m
 function renderDynamicInputs() {
   const cat = workerTypeSelect.value; const w = workerSelect.value; 
   if ($('punctualityBlock')) {
-    $('punctualityBlock').classList.toggle('hidden', cat === 'Sales HPZ' && w === 'Richard Antonius');
+    $('punctualityBlock').classList.remove('hidden');
   }
   let html = '';
   switch (cat) {
@@ -275,7 +275,6 @@ function resolveLoan(record, settings = {}) {
 }
 function isKerajinanEligible(record) { 
   if (LOMBOK_NAMES.has(record.workerName)) return false; 
-  if (record.workerType === 'Sales HPZ' && record.workerName === 'Richard Antonius') return false;
   return record.hasKerajinanBonus === true || record.hasKerajinanBonus === 'true'; 
 }
 
@@ -355,9 +354,8 @@ $('payrollForm').addEventListener('submit', async (e) => {
 
   const submitBtn = $('submitPayrollBtn'); submitBtn.disabled = true;
   try {
-    const isCommissionSales = category === 'Sales HPZ' && workerName === 'Richard Antonius';
     const metrics = buildMetrics(category, workerName);
-    const hasKerajinanBonus = isCommissionSales ? false : $('hasKerajinanBonus').value === 'true';
+    const hasKerajinanBonus = $('hasKerajinanBonus').value === 'true';
     const kasbonKantor = parseMoney($('kasbonKantorInput').value);
 
     if (state.isOwner) {
