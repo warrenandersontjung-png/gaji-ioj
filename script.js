@@ -298,7 +298,7 @@ function calculateTotalWage(record, settings = {}) {
       return base + meal + baseInsentif + bonusKerajinan + gpsSalesBonus - ded;
     }
     case 'Sales HPZ': {
-      if (record.workerName === 'Richard Antonius') return meal + (m.sales2MonthsAgo || 0) * RATES.salesCommission - ded;
+      if (record.workerName === 'Richard Antonius') return meal + bonusKerajinan + (m.sales2MonthsAgo || 0) * RATES.salesCommission - ded;
       return base + meal + baseInsentif + bonusKerajinan - ded;
     }
     case 'Mekanik HPZ': {
