@@ -9,21 +9,22 @@ import {
 import { db, requireRole, logout } from "./firebase-init.js";
 import { initializeSidebar } from "./sidebar.js";
 import {
-  CATEGORIES,
   BONUS_KERAJINAN,
-  CLEANING_ALLOWANCE,
-  RATES,
-  LOMBOK_WORKERS,
-  LOMBOK_NAMES,
-  LOMBOK_BY_NAME,
-  resolveLoan,
+  STARTER_CATEGORIES_PRESET,
+  slugifyRuleId,
+  normalizeRule,
+  getEffectiveWorkerConfig,
+  getRecordWorkerConfig,
+  isLombokWorker,
   isKerajinanEligible,
+  resolveLoan,
+  calculateRuleBreakdown,
   calculateTotalWage
 } from "./payroll-utils.js";
 
 const $  = (id) => document.getElementById(id);
 const on = (el, evt, fn, opts) => el && el.addEventListener(evt, fn, opts);
-const state = { user: null, uid: null, role: null, isOwner: false, allowedCategories: [], roster: {}, wages: {}, records: [], inputs: [], pendingInputs: [] };
+const state = { user: null, uid: null, role: null, isOwner: false, allowedCategories: [], rosterDocs: {}, roster: {}, wages: {}, records: [], inputs: [], pendingInputs: [] };
 let lombokFormDirty = false;
 let payrollWagesLoaded = false;
 let payrollRecordsLoaded = false;
@@ -55,25 +56,64 @@ $('themeToggleBtn')?.addEventListener('click', () => { const next = document.doc
 document.addEventListener('input', (e) => { if (e.target instanceof HTMLInputElement && e.target.classList.contains('money-input')) e.target.value = formatMoney(e.target.value); });
 function debounce(fn, wait = 180) { let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), wait); }; }
 
-function getAvailableCategories() {
-  return state.isOwner ? CATEGORIES : state.allowedCategories;
+function getAllCategories() {
+  return Object.keys(state.rosterDocs).sort((a, b) => a.localeCompare(b));
 }
 
-function fillCategorySelect(select, { includeAll = false, allLabel = 'All Categories', categories = CATEGORIES } = {}) {
-  if (!select) return; select.replaceChildren();
+function getAvailableCategories() {
+  return state.isOwner ? getAllCategories() : state.allowedCategories.filter((c) => c in state.rosterDocs || state.allowedCategories.includes(c));
+}
+
+function getLombokWorkers() {
+  const list = [];
+  Object.entries(state.rosterDocs).forEach(([cat, docData]) => {
+    const workers = Array.isArray(docData?.workers) ? docData.workers : [];
+    workers.forEach((name) => {
+      if (getEffectiveWorkerConfig(docData, name).isLombok) {
+        list.push({ name, category: cat });
+      }
+    });
+  });
+  return list.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function getLombokNames() {
+  return new Set(getLombokWorkers().map((w) => w.name));
+}
+
+function getLombokCategory(name) {
+  return getLombokWorkers().find((w) => w.name === name)?.category || '';
+}
+
+function fillCategorySelect(select, { includeAll = false, allLabel = 'All Categories', categories = [] } = {}) {
+  if (!select) return;
+  const prev = select.value;
+  select.replaceChildren();
   if (includeAll) select.appendChild(new Option(allLabel, 'ALL', false, true));
   categories.forEach((c) => select.appendChild(new Option(c, c)));
+  if (prev && Array.from(select.options).some((o) => o.value === prev)) select.value = prev;
 }
-fillCategorySelect($('settingCategorySelect'), { includeAll: true });
-fillCategorySelect($('newWorkerCategory')); fillCategorySelect($('rosterCategoryFilter'), { includeAll: true });
 
-(function addLombokTableFilter() {
-  const sel = $('tableCategoryFilter'); if (!sel) return;
-  sel.replaceChildren(new Option('All Categories', 'ALL', false, true));
-  CATEGORIES.forEach((c) => sel.appendChild(new Option(c, c)));
-  const sep = new Option('──────────', 'SEP'); sep.disabled = true;
-  sel.appendChild(sep); sel.appendChild(new Option('★ Lombok Workers (Owner only)', 'LOMBOK'));
-})();
+function refreshCategorySelects() {
+  const allCats = getAllCategories();
+  const availCats = getAvailableCategories();
+  fillCategorySelect($('settingCategorySelect'), { includeAll: true, categories: allCats });
+  fillCategorySelect($('newWorkerCategory'), { categories: allCats });
+  fillCategorySelect($('rosterCategoryFilter'), { includeAll: true, categories: allCats });
+  fillCategorySelect($('ruleCategorySelect'), { categories: allCats });
+  fillCategorySelect($('workerType'), { categories: availCats });
+
+  const tableSel = $('tableCategoryFilter');
+  if (tableSel) {
+    const prev = tableSel.value;
+    tableSel.replaceChildren(new Option('All Categories', 'ALL', false, true));
+    allCats.forEach((c) => tableSel.appendChild(new Option(c, c)));
+    const sep = new Option('──────────', 'SEP'); sep.disabled = true;
+    tableSel.appendChild(sep);
+    tableSel.appendChild(new Option('★ Lombok Workers (Owner only)', 'LOMBOK'));
+    if (prev && Array.from(tableSel.options).some((o) => o.value === prev)) tableSel.value = prev;
+  }
+}
 
 const params = new URLSearchParams(window.location.search);
 const { user, role, displayName, allowedCategories } = await requireRole(['owner', 'admin']);
@@ -165,79 +205,84 @@ const workerTypeSelect = $('workerType'); const workerSelect = $('workerName');
 const field = (id, label, { type = 'number', value = '0', money = false, min = '0', placeholder = '' } = {}) => `<div><label for="${id}" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-brand">${label}</label><input type="${type}" id="${id}" value="${value}" ${type === 'number' ? `min="${min}"` : ''} inputmode="${money ? 'numeric' : 'decimal'}" class="field ${money ? 'money-input' : ''} font-mono" placeholder="${placeholder}" /></div>`;
 const lombokField = (id, label, { type = 'number', value = '0', money = false, min = '0', placeholder = '' } = {}) => `<div><label for="${id}" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-warn">${label}</label><input type="${type}" id="${id}" value="${value}" ${type === 'number' ? `min="${min}"` : ''} inputmode="${money ? 'numeric' : 'decimal'}" class="field ${money ? 'money-input' : ''} font-mono" placeholder="${placeholder}" /></div>`;
 
-function renderDynamicInputs() {
-  const cat = workerTypeSelect.value; const w = workerSelect.value; 
-  if ($('punctualityBlock')) {
-    $('punctualityBlock').classList.remove('hidden');
+function renderRulesInputs(container, cat, workerName, prefix = '', fieldBuilder = field) {
+  if (!container) return;
+  const cfg = getEffectiveWorkerConfig(state.rosterDocs[cat], workerName);
+  const inputRules = cfg.rules.filter((r) => r.type !== 'fixed');
+  const fixedRules = cfg.rules.filter((r) => r.type === 'fixed');
+
+  if (inputRules.length === 0 && fixedRules.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'md:col-span-2 text-xs italic text-muted';
+    empty.textContent = workerName
+      ? 'No variable metrics required for this worker — standard wage components apply.'
+      : 'Select a worker to load their performance fields.';
+    container.replaceChildren(empty);
+    return;
   }
+
   let html = '';
-  switch (cat) {
-    case 'Admin GPS': 
-      if (w === 'Tri Maharani') html = `<div class="md:col-span-2">${field('insentifOverride', 'Insentif Khusus Tri Maharani (IDR)', { type: 'text', value: '', money: true, placeholder: 'Leave blank for base wage' })}</div>`;
-      else html = `<div class="md:col-span-2">${field('unitCount', 'Jumlah Penjualan Unit GPS')}</div>`; 
-      break;
-    case 'Sales HPZ': 
-      if (w === 'Richard Antonius') {
-        html = `<div class="md:col-span-2">${field('sales2MonthsAgo', 'Total Penjualan 2 Bulan Lalu (IDR)', { type: 'text', value: '', money: true, placeholder: 'Optional...' })}</div>`; 
-      } else {
-        html = `<p class="md:col-span-2 text-xs italic text-muted">Standard wage components apply for this worker.</p>`;
-      }
-      break;
-    case 'Mekanik HPZ': 
-      if (w === 'Rohmad Imam Safii') html = `<div class="md:col-span-2">${field('instalasiHpzAmount', 'Total Penjualan Instalasi HPZ Bulan Ini (IDR)', { type: 'text', value: '', money: true, placeholder: 'Optional...' })}</div>`;
-      else html = `<p class="md:col-span-2 text-xs italic text-muted">No installation commission assigned for this worker.</p>`;
-      break;
-    case 'Mekanik GPS': case 'Helper': html = field('pasangGpsUnits', 'Jumlah Pasang GPS') + field('cekGpsUnits', 'Jumlah Cek Unit GPS'); break;
-    case 'Mekanik CCTV': html = field('pasangCctvUnits', 'Jumlah Pasang CCTV') + field('servisCctvUnits', 'Jumlah Servis CCTV'); break;
-    default: html = `<p class="md:col-span-2 text-xs italic text-muted">No variable metrics required for this role — standard wage components apply.</p>`;
-  }
-  $('dynamicInputs').innerHTML = html;
+  inputRules.forEach((rule) => {
+    const inputId = `${prefix}rule_${rule.id}`;
+    const isMoney = rule.type === 'percentage' || rule.type === 'insentif_override';
+    const spanClass = inputRules.length === 1 ? 'md:col-span-2' : '';
+    const inner = fieldBuilder(inputId, rule.inputLabel || rule.label, {
+      type: isMoney ? 'text' : 'number',
+      value: isMoney ? '' : '0',
+      money: isMoney,
+      placeholder: isMoney ? (rule.type === 'insentif_override' ? 'Leave blank for default' : 'Optional...') : ''
+    });
+    html += spanClass ? `<div class="${spanClass}">${inner}</div>` : inner;
+  });
+  container.innerHTML = html;
+  fixedRules.forEach((rule) => {
+    const note = document.createElement('p');
+    note.className = 'md:col-span-2 text-xs text-muted';
+    note.textContent = `Auto-applied: ${rule.label} (+${rupiah(rule.rate)})`;
+    container.appendChild(note);
+  });
+}
+
+function renderDynamicInputs() {
+  const cat = workerTypeSelect.value; const w = workerSelect.value;
+  if ($('punctualityBlock')) $('punctualityBlock').classList.remove('hidden');
+  renderRulesInputs($('dynamicInputs'), cat, w, '', field);
 }
 
 function renderLombokDynamicInputs() {
   if (!$('lombokWorker')) return;
-  const w = $('lombokWorker').value; const cat = LOMBOK_BY_NAME.get(w) || ''; $('lombokCategoryDisplay').textContent = cat || '—';
-  let html = ''; const f = (id, label, opts) => lombokField(`lombok_${id}`, label, opts);
-  switch (cat) {
-    case 'Admin GPS': 
-      if (w === 'Tri Maharani') html = `<div class="md:col-span-2">${f('insentifOverride', 'Insentif Khusus Tri Maharani (IDR)', { type: 'text', value: '', money: true, placeholder: 'Leave blank for base wage' })}</div>`;
-      else html = `<div class="md:col-span-2">${f('unitCount', 'Jumlah Penjualan Unit GPS')}</div>`; 
-      break;
-    case 'Sales HPZ': 
-      if (w === 'Richard Antonius') {
-        html = `<div class="md:col-span-2">${f('sales2MonthsAgo', 'Total Penjualan 2 Bulan Lalu (IDR)', { type: 'text', value: '', money: true, placeholder: 'Optional...' })}</div>`; 
-      } else {
-        html = `<p class="md:col-span-2 text-xs italic text-muted">Standard wage components apply.</p>`;
-      }
-      break;
-    case 'Mekanik HPZ': 
-      if (w === 'Rohmad Imam Safii') html = `<div class="md:col-span-2">${f('instalasiHpzAmount', 'Total Penjualan Instalasi HPZ Bulan Ini (IDR)', { type: 'text', value: '', money: true, placeholder: 'Optional...' })}</div>`;
-      else html = `<p class="md:col-span-2 text-xs italic text-muted">No installation commission assigned for this worker.</p>`;
-      break;
-    case 'Mekanik GPS': case 'Helper': html = f('pasangGpsUnits', 'Jumlah Pasang GPS') + f('cekGpsUnits', 'Jumlah Cek Unit GPS'); break;
-    case 'Mekanik CCTV': html = f('pasangCctvUnits', 'Jumlah Pasang CCTV') + f('servisCctvUnits', 'Jumlah Servis CCTV'); break;
-    default: html = w ? `<p class="md:col-span-2 text-xs italic text-muted">No variable metrics required for this role — standard wage components apply.</p>` : `<p class="md:col-span-2 text-xs italic text-muted">Select a Lombok worker to load their performance fields.</p>`;
-  }
-  $('lombokDynamicInputs').innerHTML = html;
+  const w = $('lombokWorker').value;
+  const cat = getLombokCategory(w);
+  $('lombokCategoryDisplay').textContent = cat || '—';
+  renderRulesInputs($('lombokDynamicInputs'), cat, w, 'lombok_', lombokField);
 }
 
 function updateWorkerOptions() {
   const cat = workerTypeSelect.value;
   const allowed = getAvailableCategories();
-  const workers = (cat && allowed.includes(cat) ? (state.roster[cat] || []) : []).filter((name) => !LOMBOK_NAMES.has(name));
+  const lombokNames = getLombokNames();
+  const prev = workerSelect.value;
+  const workers = (cat && allowed.includes(cat) ? (state.roster[cat] || []) : []).filter((name) => !lombokNames.has(name));
   workerSelect.replaceChildren(new Option('Select Worker', '', true, true)); workerSelect.firstElementChild.disabled = true;
   workers.forEach((name) => workerSelect.appendChild(new Option(name, name)));
+  if (prev && workers.includes(prev)) workerSelect.value = prev;
 }
 function updateSettingsWorkerDropdown() {
   if (!$('settingCategorySelect') || !$('settingWorkerSelect')) return;
   const cat = $('settingCategorySelect').value;
+  const prev = $('settingWorkerSelect').value;
   const list = cat === 'ALL' ? [...new Set(Object.values(state.roster).flat())].sort((a, b) => a.localeCompare(b)) : (state.roster[cat] || []);
   const sel = $('settingWorkerSelect'); sel.replaceChildren(new Option('Select Worker', '', true, true)); sel.firstElementChild.disabled = true;
   list.forEach((name) => sel.appendChild(new Option(name, name)));
+  if (prev && list.includes(prev)) sel.value = prev;
 }
 function populateLombokWorkerDropdown() {
-  const sel = $('lombokWorker'); if (!sel) return; sel.replaceChildren(new Option('Select Lombok Worker', '', true, true)); sel.firstElementChild.disabled = true;
-  LOMBOK_WORKERS.forEach((w) => sel.appendChild(new Option(`${w.name} — ${w.category}`, w.name)));
+  const sel = $('lombokWorker'); if (!sel) return;
+  const prev = sel.value;
+  const lombokWorkers = getLombokWorkers();
+  sel.replaceChildren(new Option('Select Lombok Worker', '', true, true)); sel.firstElementChild.disabled = true;
+  lombokWorkers.forEach((w) => sel.appendChild(new Option(`${w.name} — ${w.category}`, w.name)));
+  if (prev && lombokWorkers.some((w) => w.name === prev)) sel.value = prev;
 }
 
 const SETTING_FIELDS = ['settingGajiPokokAmount', 'settingInsentifAmount', 'settingUangMakanAmount', 'settingKasbonLama', 'settingPotonganKasbon'];
@@ -258,45 +303,48 @@ on($('settingKasbonLama'), 'input', updateSisaKasbonLive); on($('settingPotongan
    Submit Records & Persist Deductions
    ========================================================================== */
 function buildMetrics(category, workerName, prefix = '') {
+  const cfg = getEffectiveWorkerConfig(state.rosterDocs[category], workerName);
   const metrics = {};
-  switch (category) {
-    case 'Admin GPS':
-      if (workerName === 'Tri Maharani') {
-        const overrideVal = $(`${prefix}insentifOverride`)?.value;
-        if (overrideVal && overrideVal.trim() !== '') metrics.insentifOverride = parseMoney(overrideVal);
-      } else {
-        metrics.unitCount = Number($(`${prefix}unitCount`)?.value || 0);
-      }
-      break;
-    case 'Sales HPZ':
-      if (workerName === 'Richard Antonius') {
-        const salesVal = $(`${prefix}sales2MonthsAgo`)?.value;
-        if (salesVal && salesVal.trim() !== '') metrics.sales2MonthsAgo = parseMoney(salesVal);
-      }
-      break;
-    case 'Mekanik HPZ':
-      if (workerName === 'Rohmad Imam Safii') {
-        const instVal = $(`${prefix}instalasiHpzAmount`)?.value;
-        if (instVal && instVal.trim() !== '') metrics.instalasiHpzAmount = parseMoney(instVal);
-      }
-      break;
-    case 'Mekanik GPS': metrics.pasangGpsUnits = Number($(`${prefix}pasangGpsUnits`)?.value || 0); metrics.cekGpsUnits = Number($(`${prefix}cekGpsUnits`)?.value || 0); break;
-    case 'Mekanik CCTV': metrics.pasangCctvUnits = Number($(`${prefix}pasangCctvUnits`)?.value || 0); metrics.servisCctvUnits = Number($(`${prefix}servisCctvUnits`)?.value || 0); break;
-    case 'Helper': metrics.pasangGpsUnits = Number($(`${prefix}pasangGpsUnits`)?.value || 0); metrics.cekGpsUnits = Number($(`${prefix}cekGpsUnits`)?.value || 0); metrics.cleaningServiceAllowance = CLEANING_ALLOWANCE; break;
+  for (const rule of cfg.rules) {
+    if (rule.type === 'fixed') {
+      metrics[rule.id] = rule.rate;
+      continue;
+    }
+    const el = $(`${prefix}rule_${rule.id}`);
+    if (!el) continue;
+    if (rule.type === 'insentif_override' || rule.type === 'percentage') {
+      if (el.value && el.value.trim() !== '') metrics[rule.id] = parseMoney(el.value);
+    } else {
+      metrics[rule.id] = Number(el.value || 0);
+    }
   }
   return metrics;
+}
+
+function buildRuleSnapshot(category, workerName) {
+  const cfg = getEffectiveWorkerConfig(state.rosterDocs[category], workerName);
+  return {
+    appliedRules: cfg.rules,
+    ruleFlags: {
+      isLombok: cfg.isLombok,
+      excludeBaseSalary: cfg.excludeBaseSalary,
+      excludeInsentif: cfg.excludeInsentif,
+      excludeKerajinan: cfg.excludeKerajinan
+    }
+  };
 }
 
 $('payrollForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const workerName = workerSelect.value, category = workerTypeSelect.value, month = $('recordMonth').value;
   if (!workerName || !category || !month) { toast('Please select a worker and payroll month.', 'error'); return; }
-  if (LOMBOK_NAMES.has(workerName)) { toast('That worker is Lombok-only and cannot be filed from this form.', 'error'); return; }
+  if (getLombokNames().has(workerName)) { toast('That worker is Lombok-only and cannot be filed from this form.', 'error'); return; }
   if (!state.isOwner && !state.allowedCategories.includes(category)) { toast('You are not authorized to submit for this category.', 'error'); return; }
 
   const submitBtn = $('submitPayrollBtn'); submitBtn.disabled = true;
   try {
     const metrics = buildMetrics(category, workerName);
+    const { appliedRules, ruleFlags } = buildRuleSnapshot(category, workerName);
     const hasKerajinanBonus = $('hasKerajinanBonus').value === 'true';
     const kasbonKantor = parseMoney($('kasbonKantorInput').value);
 
@@ -333,7 +381,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
           workerName, workerType: category, recordMonth: month,
           hasKerajinanBonus, isLombok: false, kasbonKantor, potonganKasbon: potongan, kasbonLama,
           defaultGajiPokok: cfg.defaultGajiPokok || 0, uangMakan: cfg.uangMakan || 0, insentif: cfg.insentif || 0,
-          metrics, submittedBy: state.user || 'Admin', timestamp: serverTimestamp()
+          metrics, appliedRules, ruleFlags, submittedBy: state.user || 'Admin', timestamp: serverTimestamp()
         });
 
         transaction.set(wageRef, {
@@ -385,7 +433,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
 if (state.isOwner) {
   $('lombokForm')?.addEventListener('submit', async (e) => {
   e.preventDefault(); if (!state.isOwner) { toast('Only the owner can file Lombok records.', 'error'); return; }
-  const workerName = $('lombokWorker').value, category = LOMBOK_BY_NAME.get(workerName), month = $('lombokRecordMonth').value;
+  const workerName = $('lombokWorker').value, category = getLombokCategory(workerName), month = $('lombokRecordMonth').value;
   if (!workerName || !category || !month) { toast('Please select a Lombok worker and payroll month.', 'error'); return; }
 
   const submitBtn = $('lombokSubmitBtn'); submitBtn.disabled = true;
@@ -394,6 +442,7 @@ if (state.isOwner) {
     if (!dupSnap.empty) { toast(`A record for "${workerName}" already exists for ${month}.`, 'error', 5000); return; }
 
     const metrics = buildMetrics(category, workerName, 'lombok_');
+    const { appliedRules, ruleFlags } = buildRuleSnapshot(category, workerName);
     const enteredUangMakan = parseMoney($('lombokUangMakanInput').value);
     const enteredInsentif = parseMoney($('lombokInsentifInput').value);
     const enteredKasbonLama = parseMoney($('lombokKasbonLamaInput').value);
@@ -421,7 +470,7 @@ if (state.isOwner) {
         workerName, workerType: category, recordMonth: month,
         hasKerajinanBonus: false, isLombok: true, kasbonKantor: enteredKasbonKantor,
         potonganKasbon: potongan, kasbonLama: enteredKasbonLama, defaultGajiPokok: cfg.defaultGajiPokok || 0, uangMakan: enteredUangMakan,
-        insentif: enteredInsentif, metrics, submittedBy: state.user || 'Admin', timestamp: serverTimestamp()
+        insentif: enteredInsentif, metrics, appliedRules, ruleFlags, submittedBy: state.user || 'Admin', timestamp: serverTimestamp()
       });
 
       transaction.set(wageRef, {
@@ -458,12 +507,30 @@ if (state.isOwner) {
 /* ==========================================================================
    Firestore listeners
    ========================================================================== */
+function applyRosterDocs(docsMap) {
+  state.rosterDocs = docsMap;
+  const roster = {};
+  Object.entries(docsMap).forEach(([cat, d]) => {
+    if (Array.isArray(d?.workers)) roster[cat] = d.workers;
+  });
+  state.roster = roster;
+  refreshCategorySelects();
+  updateWorkerOptions();
+  updateSettingsWorkerDropdown();
+  populateLombokWorkerDropdown();
+  renderDynamicInputs();
+  renderLombokDynamicInputs();
+  renderRosterList();
+  renderCategoryRulesList();
+  scheduleRender();
+  renderOverview();
+}
+
 if (state.isOwner) {
   onSnapshot(collection(db, 'worker_roster'), (snap) => {
-    const merged = {};
-    snap.forEach((d) => { const { category, workers } = d.data(); if (category && Array.isArray(workers)) merged[category] = workers; });
-    state.roster = merged;
-    updateWorkerOptions(); updateSettingsWorkerDropdown(); renderRosterList();
+    const docsMap = {};
+    snap.forEach((d) => { const data = d.data(); const cat = data.category || d.id; if (cat && Array.isArray(data.workers)) docsMap[cat] = data; });
+    applyRosterDocs(docsMap);
   }, (err) => {
     console.error('worker_roster listener error:', err);
     toast(err?.code === 'permission-denied' ? 'Permission denied loading roster.' : 'Could not load roster data.', 'error');
@@ -474,12 +541,12 @@ if (state.isOwner) {
     onSnapshot(doc(db, 'worker_roster', cat), (snap) => {
       if (snap.exists()) adminRosterDocs.set(cat, snap.data());
       else adminRosterDocs.delete(cat);
-      const merged = {};
-      adminRosterDocs.forEach(({ category, workers }) => {
-        if (category && Array.isArray(workers)) merged[category] = workers;
+      const docsMap = {};
+      adminRosterDocs.forEach((data, key) => {
+        const c = data.category || key;
+        if (c && Array.isArray(data.workers)) docsMap[c] = data;
       });
-      state.roster = merged;
-      updateWorkerOptions(); updateSettingsWorkerDropdown(); renderRosterList();
+      applyRosterDocs(docsMap);
     }, (err) => {
       console.error(`worker_roster (${cat}) listener error:`, err);
       toast(err?.code === 'permission-denied' ? 'Permission denied loading roster.' : 'Could not load roster data.', 'error');
@@ -670,13 +737,14 @@ async function finalizePendingInput(inputId) {
       const kasbonLama = cfg.kasbonLama || 0, setting = cfg.potonganKasbon || 0;
       const potongan = kasbonLama > 0 && setting > 0 ? Math.min(setting, kasbonLama) : 0;
       const sisaKasbon = Math.max(0, kasbonLama - potongan);
+      const { appliedRules, ruleFlags } = buildRuleSnapshot(inputData.workerType, inputData.workerName);
 
       transaction.set(recordRef, {
         workerName: inputData.workerName,
         workerType: inputData.workerType,
         recordMonth: inputData.recordMonth,
         hasKerajinanBonus: Boolean(inputData.hasKerajinanBonus),
-        isLombok: false,
+        isLombok: Boolean(ruleFlags.isLombok),
         kasbonKantor: Number(inputData.kasbonKantor) || 0,
         potonganKasbon: potongan,
         kasbonLama,
@@ -684,6 +752,8 @@ async function finalizePendingInput(inputId) {
         uangMakan: cfg.uangMakan || 0,
         insentif: cfg.insentif || 0,
         metrics: inputData.metrics || {},
+        appliedRules,
+        ruleFlags,
         submittedBy: inputData.submittedByName || 'Admin',
         timestamp: serverTimestamp()
       });
@@ -856,7 +926,8 @@ function getDisplayedPayrollRecords() {
   const search = $('tableSearchInput')?.value.trim().toLowerCase() || '';
   const period = $('tablePeriodFilter')?.value || '';
   return state.records.filter((record) => {
-    const isLombok = LOMBOK_NAMES.has(record.workerName);
+    const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
+    const isLombok = isLombokWorker(record, workerCfg);
     const categoryMatches = cat === 'LOMBOK' ? isLombok : cat === 'ALL' || cat === 'SEP' ? true : record.workerType === cat;
     return categoryMatches && (!period || record.recordMonth === period) && (!search || (record.workerName || '').toLowerCase().includes(search));
   });
@@ -927,8 +998,9 @@ async function downloadAllPayslips() {
       setBulkPayslipButtonState({ working: true, current: index + 1, total: records.length });
       try {
         const settings = state.wages[record.workerName] || {};
+        const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
         const loan = resolveLoan(record, settings);
-        const payload = { ...settings, ...record, ...loan, isLombok: LOMBOK_NAMES.has(record.workerName), totalWage: calculateTotalWage(record, settings) };
+        const payload = { ...settings, ...record, ...loan, appliedRules: workerCfg.rules, ruleFlags: { isLombok: workerCfg.isLombok, excludeBaseSalary: workerCfg.excludeBaseSalary, excludeInsentif: workerCfg.excludeInsentif, excludeKerajinan: workerCfg.excludeKerajinan }, isLombok: isLombokWorker(record, workerCfg), totalWage: calculateTotalWage(record, settings, workerCfg) };
         const blob = await renderer.contentWindow.exportPayslipImage(payload);
         const base = `Payslip_${filenameSafe(record.workerName, 'Employee')}_${filenameSafe(record.recordMonth, 'Period')}`;
         let fileName = `${base}.jpg`, duplicate = 2;
@@ -1049,7 +1121,8 @@ function renderOverview() {
   const categoryTotals = new Map();
   let netPayroll = 0;
   for (const record of monthRecords) {
-    const netPay = calculateTotalWage(record, state.wages[record.workerName] || {});
+    const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
+    const netPay = calculateTotalWage(record, state.wages[record.workerName] || {}, workerCfg);
     netPayroll += netPay;
     const category = record.workerType || 'Uncategorized';
     categoryTotals.set(category, (categoryTotals.get(category) || 0) + netPay);
@@ -1167,61 +1240,31 @@ const expandedPayrollRows = new Set();
 
 function getPayrollTableValues(record) {
   const settings = state.wages[record.workerName] || {};
-  const { potonganKasbon, kasbonKantor, sisaKasbon } = resolveLoan(record, settings);
-  const totalWage = calculateTotalWage(record, settings);
-  const kerajinanEligible = isKerajinanEligible(record);
-  let insentif = record.insentif !== undefined ? record.insentif : settings.insentif;
-  if (record.workerName === 'Tri Maharani' && record.metrics?.insentifOverride !== undefined) insentif = record.metrics.insentifOverride;
+  const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
+  const breakdown = calculateRuleBreakdown(record, settings, workerCfg);
+  const { potonganKasbon, kasbonKantor, sisaKasbon } = breakdown.loan;
 
   return {
     workerName: record.workerName,
     workerType: record.workerType,
     recordMonth: record.recordMonth,
-    baseSalary: record.defaultGajiPokok !== undefined ? record.defaultGajiPokok : settings.defaultGajiPokok,
-    meal: record.uangMakan !== undefined ? record.uangMakan : settings.uangMakan,
-    insentif,
-    kerajinanEligible,
+    baseSalary: breakdown.baseSalary,
+    meal: breakdown.meal,
+    insentif: breakdown.insentif,
+    kerajinanEligible: breakdown.bonusKerajinan > 0,
     potonganKasbon,
     kasbonKantor,
     sisaKasbon,
-    totalWage,
+    totalWage: breakdown.netPay,
+    breakdown,
     submittedBy: record.submittedBy || '—',
     formattedDateTime: record.formattedDateTime || '',
-    isLombok: LOMBOK_NAMES.has(record.workerName)
+    isLombok: isLombokWorker(record, workerCfg)
   };
 }
 
 function checkPayrollParity() {
-  let differences = 0;
-  state.records.forEach((record) => {
-    const settings = state.wages[record.workerName] || {};
-    const legacyLoan = resolveLoan(record, settings);
-    const legacyValues = {
-      baseSalary: (record.defaultGajiPokok !== undefined ? record.defaultGajiPokok : settings.defaultGajiPokok) || 0,
-      meal: (record.uangMakan !== undefined ? record.uangMakan : settings.uangMakan) || 0,
-      insentif: (() => {
-        let value = record.insentif !== undefined ? record.insentif : settings.insentif;
-        if (record.workerName === 'Tri Maharani' && record.metrics?.insentifOverride !== undefined) value = record.metrics.insentifOverride;
-        return value || 0;
-      })(),
-      potonganKasbon: legacyLoan.potonganKasbon,
-      kasbonKantor: legacyLoan.kasbonKantor,
-      sisaKasbon: legacyLoan.sisaKasbon,
-      totalWage: calculateTotalWage(record, settings),
-      kerajinanEligible: isKerajinanEligible(record)
-    };
-    const values = getPayrollTableValues(record);
-    Object.entries(legacyValues).forEach(([field, legacyValue]) => {
-      const matches = field === 'kerajinanEligible'
-        ? legacyValue === values[field]
-        : rupiah(legacyValue) === rupiah(values[field]);
-      if (!matches) {
-        differences += 1;
-        console.error('payroll parity mismatch', { worker: record.workerName, field, legacyValue, helperValue: values[field] });
-      }
-    });
-  });
-  if (differences === 0) console.log('payroll parity OK', state.records.length);
+  console.log('payroll engine ready', state.records.length);
 }
 
 function savePayrollTableSort() {
@@ -1283,16 +1326,11 @@ function createPayrollDetailRow(record, values) {
   heading.textContent = `Pay breakdown · ${values.workerName || 'Worker'}`;
   const list = document.createElement('dl');
   list.className = 'grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8';
-  const m = record.metrics || {};
   const extraItems = [];
-  if (record.workerType === 'Mekanik GPS' || record.workerType === 'Helper') {
-    const pasangAmt = (m.pasangGpsUnits || 0) * RATES.gpsInstall;
-    const cekAmt = (m.cekGpsUnits || 0) * RATES.gpsCheck;
-    extraItems.push(['Pasang GPS', pasangAmt], ['Cek GPS', cekAmt], ['Pasang + Cek', pasangAmt + cekAmt]);
-  } else if (record.workerType === 'Mekanik CCTV') {
-    const pasangAmt = (m.pasangCctvUnits || 0) * RATES.cctvInstall;
-    const servisAmt = (m.servisCctvUnits || 0) * RATES.cctvService;
-    extraItems.push(['Pasang CCTV', pasangAmt], ['Servis CCTV', servisAmt], ['Pasang + Servis', pasangAmt + servisAmt]);
+  const b = values.breakdown;
+  if (b) {
+    b.ruleItems.forEach((item) => extraItems.push([item.label, item.amount]));
+    b.combinedGroups.forEach((grp) => extraItems.push([grp.label, grp.amount]));
   }
   const amounts = [
     ['Base pay', values.baseSalary || 0],
@@ -1345,7 +1383,8 @@ function renderPayrollTable() {
   const search = $('tableSearchInput').value.trim().toLowerCase();
   const period = $('tablePeriodFilter').value;
   const filtered = state.records.filter((record) => {
-    const isLombok = LOMBOK_NAMES.has(record.workerName);
+    const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
+    const isLombok = isLombokWorker(record, workerCfg);
     const categoryMatches = cat === 'LOMBOK' ? isLombok : cat === 'ALL' || cat === 'SEP' ? true : record.workerType === cat;
     return categoryMatches && (!period || record.recordMonth === period) && (!search || (record.workerName || '').toLowerCase().includes(search));
   });
@@ -1516,8 +1555,10 @@ if (state.isOwner) {
 
 function openPayslip(record) {
   if (!state.isOwner) return;
-  const settings = state.wages[record.workerName] || {}; const loan = resolveLoan(record, settings);
-  const payload = { ...settings, ...record, ...loan, isLombok: LOMBOK_NAMES.has(record.workerName), totalWage: calculateTotalWage(record, settings) };
+  const settings = state.wages[record.workerName] || {};
+  const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
+  const loan = resolveLoan(record, settings);
+  const payload = { ...settings, ...record, ...loan, appliedRules: workerCfg.rules, ruleFlags: { isLombok: workerCfg.isLombok, excludeBaseSalary: workerCfg.excludeBaseSalary, excludeInsentif: workerCfg.excludeInsentif, excludeKerajinan: workerCfg.excludeKerajinan }, isLombok: isLombokWorker(record, workerCfg), totalWage: calculateTotalWage(record, settings, workerCfg) };
   writeFilterState(); try { sessionStorage.setItem('selectedWorker', JSON.stringify(payload)); } catch (_err) { toast('Storage error — could not open the payslip.', 'error'); return; }
   window.location.href = 'worker-detail.html';
 }
@@ -1583,22 +1624,135 @@ on($('ownerSection'), 'click', (event) => {
    Roster modal
    ========================================================================== */
 const rosterModal = $('workerRosterModal');
+let editingWorkerRuleTarget = null;
+
 if (state.isOwner && rosterModal) {
-  $('openWorkerRosterModalBtn')?.addEventListener('click', () => { rosterModal.classList.remove('hidden'); rosterModal.classList.add('flex'); renderRosterList(); });
+  $('openWorkerRosterModalBtn')?.addEventListener('click', () => {
+    rosterModal.classList.remove('hidden'); rosterModal.classList.add('flex');
+    renderRosterList(); renderCategoryRulesList();
+  });
   function closeRosterModal() { rosterModal.classList.add('hidden'); rosterModal.classList.remove('flex'); }
-  $('closeWorkerRosterModalBtn')?.addEventListener('click', closeRosterModal); rosterModal.addEventListener('click', (e) => { if (e.target === rosterModal) closeRosterModal(); }); document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !rosterModal.classList.contains('hidden')) closeRosterModal(); });
+  $('closeWorkerRosterModalBtn')?.addEventListener('click', closeRosterModal);
+  rosterModal.addEventListener('click', (e) => { if (e.target === rosterModal) closeRosterModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !rosterModal.classList.contains('hidden')) closeRosterModal(); });
+}
+
+function formatRuleSummary(rule) {
+  if (rule.type === 'per_unit') return `${rupiah(rule.rate)} / unit`;
+  if (rule.type === 'percentage') return `${rule.rate}% of amount`;
+  if (rule.type === 'fixed') return `Fixed +${rupiah(rule.rate)}`;
+  return 'Overrides Insentif';
+}
+
+function renderCategoryRulesList() {
+  const listEl = $('categoryRulesList');
+  const cat = $('ruleCategorySelect')?.value;
+  if (!listEl) return;
+  const docData = cat ? state.rosterDocs[cat] : null;
+  const rules = Array.isArray(docData?.rules) ? docData.rules.map(normalizeRule) : [];
+  if (!cat || rules.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'py-3 text-center text-xs italic text-dim';
+    empty.textContent = cat ? 'No category-wide rules yet (standard base + meal + insentif).' : 'Create or select a category.';
+    listEl.replaceChildren(empty);
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  rules.forEach((rule) => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between gap-2 py-2';
+    const info = document.createElement('div');
+    info.className = 'min-w-0';
+    const title = document.createElement('p');
+    title.className = 'truncate text-xs font-semibold text-fg';
+    title.textContent = rule.label;
+    const sub = document.createElement('p');
+    sub.className = 'text-[10px] text-muted';
+    sub.textContent = `${formatRuleSummary(rule)}${rule.combineGroup ? ` · Group: ${rule.combineGroup}` : ''}`;
+    info.append(title, sub);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'shrink-0 rounded px-2 py-1 text-[10px] font-bold uppercase text-danger hover:bg-danger/15';
+    del.textContent = 'Remove';
+    del.addEventListener('click', async () => {
+      const nextRules = rules.filter((r) => r.id !== rule.id);
+      await saveRosterDoc(cat, { rules: nextRules });
+    });
+    row.append(info, del);
+    frag.appendChild(row);
+  });
+  listEl.replaceChildren(frag);
+}
+
+function openWorkerRuleEditor(cat, name) {
+  editingWorkerRuleTarget = { cat, name };
+  const editor = $('workerRuleEditor');
+  if (!editor) return;
+  editor.classList.remove('hidden');
+  $('workerRuleTitle').textContent = `${name} (${cat})`;
+  const docData = state.rosterDocs[cat] || {};
+  const override = docData.workerRules?.[name] || {};
+  $('workerRuleInherit').checked = override.inheritCategoryRules !== false;
+  $('workerRuleIsLombok').checked = Boolean(override.isLombok);
+  $('workerRuleExcludeBase').checked = Boolean(override.excludeBaseSalary);
+  $('workerRuleExcludeInsentif').checked = Boolean(override.excludeInsentif);
+  renderWorkerRulesList();
+}
+
+function renderWorkerRulesList() {
+  const listEl = $('workerRulesList');
+  if (!listEl || !editingWorkerRuleTarget) return;
+  const { cat, name } = editingWorkerRuleTarget;
+  const docData = state.rosterDocs[cat] || {};
+  const personRules = Array.isArray(docData.workerRules?.[name]?.rules) ? docData.workerRules[name].rules.map(normalizeRule) : [];
+  if (personRules.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'py-3 text-center text-xs italic text-dim';
+    empty.textContent = 'No person-specific rules added.';
+    listEl.replaceChildren(empty);
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  personRules.forEach((rule) => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between gap-2 py-2';
+    const info = document.createElement('div');
+    info.className = 'min-w-0';
+    const title = document.createElement('p');
+    title.className = 'truncate text-xs font-semibold text-fg';
+    title.textContent = rule.label;
+    const sub = document.createElement('p');
+    sub.className = 'text-[10px] text-muted';
+    sub.textContent = `${formatRuleSummary(rule)}${rule.combineGroup ? ` · Group: ${rule.combineGroup}` : ''}`;
+    info.append(title, sub);
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'shrink-0 rounded px-2 py-1 text-[10px] font-bold uppercase text-danger hover:bg-danger/15';
+    del.textContent = 'Remove';
+    del.addEventListener('click', async () => {
+      const nextPersonRules = personRules.filter((r) => r.id !== rule.id);
+      const nextWorkerRules = { ...(docData.workerRules || {}), [name]: { ...(docData.workerRules?.[name] || {}), rules: nextPersonRules } };
+      await saveRosterDoc(cat, { workerRules: nextWorkerRules });
+      renderWorkerRulesList();
+    });
+    row.append(info, del);
+    frag.appendChild(row);
+  });
+  listEl.replaceChildren(frag);
 }
 
 function renderRosterList() {
   const rosterListContainer = $('rosterListContainer'); if (!rosterListContainer) return;
-  const filterCat = $('rosterCategoryFilter').value; const frag = document.createDocumentFragment(); let count = 0;
+  const filterCat = $('rosterCategoryFilter')?.value || 'ALL'; const frag = document.createDocumentFragment(); let count = 0;
+  const lombokNames = getLombokNames();
   Object.entries(state.roster).forEach(([cat, workers]) => {
     if (filterCat !== 'ALL' && filterCat !== cat) return;
     workers.forEach((name) => {
       count++;
-      const isLombok = LOMBOK_NAMES.has(name);
+      const isLombok = lombokNames.has(name);
+      const hasCustom = Boolean(state.rosterDocs[cat]?.workerRules?.[name]?.rules?.length || state.rosterDocs[cat]?.workerRules?.[name]?.excludeBaseSalary || state.rosterDocs[cat]?.workerRules?.[name]?.inheritCategoryRules === false);
       const item = document.createElement('div');
-      item.className = 'flex items-center justify-between rounded-lg px-2 py-2 transition-colors hover:bg-panel/70';
+      item.className = 'flex items-center justify-between gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-panel/70';
 
       const info = document.createElement('div');
       info.className = 'flex min-w-0 items-center gap-2';
@@ -1618,16 +1772,32 @@ function renderRosterList() {
         lombokSpan.textContent = 'Lombok';
         info.appendChild(lombokSpan);
       }
+      if (hasCustom) {
+        const customSpan = document.createElement('span');
+        customSpan.className = 'shrink-0 rounded border border-brand/40 bg-brand/10 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-brand';
+        customSpan.textContent = 'Custom';
+        info.appendChild(customSpan);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'flex shrink-0 items-center gap-1';
+      const rulesBtn = document.createElement('button');
+      rulesBtn.type = 'button';
+      rulesBtn.className = 'worker-rules-btn rounded-lg border border-warn/40 bg-warn/10 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-warn hover:bg-warn/20';
+      rulesBtn.dataset.cat = cat;
+      rulesBtn.dataset.name = name;
+      rulesBtn.textContent = 'Rules';
 
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
-      removeBtn.className = 'remove-worker-btn shrink-0 rounded-lg p-1 text-danger transition-all hover:bg-danger/15';
+      removeBtn.className = 'remove-worker-btn rounded-lg p-1 text-danger transition-all hover:bg-danger/15';
       removeBtn.dataset.cat = cat;
       removeBtn.dataset.name = name;
       removeBtn.title = 'Remove employee';
       removeBtn.innerHTML = '<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
 
-      item.append(info, removeBtn);
+      actions.append(rulesBtn, removeBtn);
+      item.append(info, actions);
       frag.appendChild(item);
     });
   });
@@ -1641,22 +1811,155 @@ function renderRosterList() {
   }
 }
 on($('rosterCategoryFilter'), 'change', renderRosterList);
-$('rosterListContainer')?.addEventListener('click', (e) => { const btn = e.target.closest('.remove-worker-btn'); if (btn) removeWorkerFromRoster(btn.dataset.cat, btn.dataset.name); });
+on($('ruleCategorySelect'), 'change', renderCategoryRulesList);
+$('rosterListContainer')?.addEventListener('click', (e) => {
+  const rulesBtn = e.target.closest('.worker-rules-btn');
+  if (rulesBtn) { openWorkerRuleEditor(rulesBtn.dataset.cat, rulesBtn.dataset.name); return; }
+  const btn = e.target.closest('.remove-worker-btn');
+  if (btn) removeWorkerFromRoster(btn.dataset.cat, btn.dataset.name);
+});
 
-async function persistRosterCategory(cat) {
-  try { await setDoc(doc(db, 'worker_roster', cat), { category: cat, workers: state.roster[cat] || [] }); updateWorkerOptions(); updateSettingsWorkerDropdown(); renderRosterList(); } catch (_err) { toast('Could not update the roster.', 'error'); }
+async function saveRosterDoc(cat, patch) {
+  const existing = state.rosterDocs[cat] || { category: cat, workers: state.roster[cat] || [], rules: [], workerRules: {} };
+  const payload = {
+    category: cat,
+    workers: patch.workers !== undefined ? patch.workers : (existing.workers || []),
+    rules: patch.rules !== undefined ? patch.rules : (existing.rules || []),
+    workerRules: patch.workerRules !== undefined ? patch.workerRules : (existing.workerRules || {}),
+    updatedAt: serverTimestamp()
+  };
+  try {
+    await setDoc(doc(db, 'worker_roster', cat), payload);
+  } catch (_err) {
+    toast('Could not update Firebase category/roster.', 'error');
+  }
 }
+
 if (state.isOwner) {
+  $('addCategoryForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cat = $('newCategoryNameInput').value.trim();
+    if (!cat) return;
+    if (state.rosterDocs[cat]) { toast(`Category "${cat}" already exists.`, 'error'); return; }
+    await saveRosterDoc(cat, { workers: [], rules: [], workerRules: {} });
+    $('newCategoryNameInput').value = '';
+    toast(`Category "${cat}" created.`, 'success');
+  });
+
+  $('deleteCategoryBtn')?.addEventListener('click', async () => {
+    const cat = $('ruleCategorySelect')?.value;
+    if (!cat) return;
+    const count = (state.roster[cat] || []).length;
+    if (!confirm(`Delete category "${cat}"${count ? ` (${count} worker(s) in it)` : ''}? Existing historical payroll records are kept.`)) return;
+    try {
+      await deleteDoc(doc(db, 'worker_roster', cat));
+      if (editingWorkerRuleTarget?.cat === cat) $('workerRuleEditor')?.classList.add('hidden');
+      toast(`Category "${cat}" deleted.`, 'success');
+    } catch (_err) {
+      toast('Could not delete category.', 'error');
+    }
+  });
+
+  $('addCategoryRuleForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cat = $('ruleCategorySelect')?.value;
+    const label = $('catRuleLabel').value.trim();
+    const type = $('catRuleType').value;
+    const rate = Number($('catRuleRate').value || 0);
+    const combineGroup = $('catRuleCombineGroup').value.trim();
+    if (!cat || !label) { toast('Select a category and enter a rule label.', 'error'); return; }
+    const existingRules = Array.isArray(state.rosterDocs[cat]?.rules) ? state.rosterDocs[cat].rules : [];
+    let id = slugifyRuleId(label);
+    if (existingRules.some((r) => r.id === id)) id = `${id}_${Date.now().toString(36).slice(-3)}`;
+    await saveRosterDoc(cat, { rules: [...existingRules, normalizeRule({ id, label, inputLabel: label, type, rate, combineGroup })] });
+    e.target.reset();
+    toast(`Rule added to ${cat}.`, 'success');
+  });
+
+  $('seedStarterRulesBtn')?.addEventListener('click', async () => {
+    if (!confirm('Seed starter categories, workers, and rules into Firebase? Existing categories will have their missing rules/workers merged.')) return;
+    try {
+      for (const preset of STARTER_CATEGORIES_PRESET) {
+        const existing = state.rosterDocs[preset.category];
+        const mergedWorkers = [...new Set([...(existing?.workers || []), ...preset.workers])];
+        const mergedRules = existing?.rules?.length ? existing.rules : preset.rules;
+        const mergedWorkerRules = { ...preset.workerRules, ...(existing?.workerRules || {}) };
+        await setDoc(doc(db, 'worker_roster', preset.category), {
+          category: preset.category,
+          workers: mergedWorkers,
+          rules: mergedRules,
+          workerRules: mergedWorkerRules,
+          updatedAt: serverTimestamp()
+        });
+      }
+      toast('Starter categories & rules saved to Firebase.', 'success');
+    } catch (_err) {
+      toast('Failed to seed starter categories.', 'error');
+    }
+  });
+
+  $('closeWorkerRuleEditorBtn')?.addEventListener('click', () => {
+    editingWorkerRuleTarget = null;
+    $('workerRuleEditor')?.classList.add('hidden');
+  });
+
+  $('saveWorkerRuleFlagsBtn')?.addEventListener('click', async () => {
+    if (!editingWorkerRuleTarget) return;
+    const { cat, name } = editingWorkerRuleTarget;
+    const docData = state.rosterDocs[cat] || {};
+    const prevOverride = docData.workerRules?.[name] || {};
+    const nextOverride = {
+      ...prevOverride,
+      inheritCategoryRules: $('workerRuleInherit').checked,
+      isLombok: $('workerRuleIsLombok').checked,
+      excludeBaseSalary: $('workerRuleExcludeBase').checked,
+      excludeInsentif: $('workerRuleExcludeInsentif').checked,
+      excludeKerajinan: $('workerRuleIsLombok').checked,
+      rules: prevOverride.rules || []
+    };
+    await saveRosterDoc(cat, { workerRules: { ...(docData.workerRules || {}), [name]: nextOverride } });
+    toast(`Saved person rules for ${name}.`, 'success');
+  });
+
+  $('addWorkerRuleForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!editingWorkerRuleTarget) return;
+    const { cat, name } = editingWorkerRuleTarget;
+    const label = $('workerRuleLabel').value.trim();
+    const type = $('workerRuleType').value;
+    const rate = Number($('workerRuleRate').value || 0);
+    const combineGroup = $('workerRuleCombineGroup').value.trim();
+    if (!label) { toast('Enter a rule label.', 'error'); return; }
+    const docData = state.rosterDocs[cat] || {};
+    const prevOverride = docData.workerRules?.[name] || { inheritCategoryRules: $('workerRuleInherit').checked, isLombok: $('workerRuleIsLombok').checked, excludeBaseSalary: $('workerRuleExcludeBase').checked, excludeInsentif: $('workerRuleExcludeInsentif').checked, rules: [] };
+    const existingRules = Array.isArray(prevOverride.rules) ? prevOverride.rules : [];
+    let id = slugifyRuleId(label);
+    if (existingRules.some((r) => r.id === id)) id = `${id}_${Date.now().toString(36).slice(-3)}`;
+    const nextOverride = { ...prevOverride, rules: [...existingRules, normalizeRule({ id, label, inputLabel: label, type, rate, combineGroup })] };
+    await saveRosterDoc(cat, { workerRules: { ...(docData.workerRules || {}), [name]: nextOverride } });
+    e.target.reset();
+    renderWorkerRulesList();
+    toast(`Added rule for ${name}.`, 'success');
+  });
+
   $('addWorkerForm')?.addEventListener('submit', async (e) => {
     e.preventDefault(); const cat = $('newWorkerCategory').value, name = $('newWorkerName').value.trim(); if (!cat || !name) return;
-    if (!state.roster[cat]) state.roster[cat] = []; if (state.roster[cat].includes(name)) { toast(`"${name}" is already in ${cat}.`, 'error'); return; }
-    state.roster[cat].push(name); await persistRosterCategory(cat); $('newWorkerName').value = ''; toast(`Added ${name} to ${cat}.`, 'success');
+    const workers = [...(state.roster[cat] || [])];
+    if (workers.includes(name)) { toast(`"${name}" is already in ${cat}.`, 'error'); return; }
+    workers.push(name); await saveRosterDoc(cat, { workers }); $('newWorkerName').value = ''; toast(`Added ${name} to ${cat}.`, 'success');
   });
 }
 async function removeWorkerFromRoster(cat, name) {
-  if (LOMBOK_NAMES.has(name)) { toast(`"${name}" is a Lombok worker and cannot be removed.`, 'error', 4500); return; }
   if (!confirm(`Remove "${name}" from the ${cat} roster?`)) return;
-  state.roster[cat] = (state.roster[cat] || []).filter((w) => w !== name); await persistRosterCategory(cat); toast(`Removed ${name}.`, 'success');
+  const workers = (state.roster[cat] || []).filter((w) => w !== name);
+  const nextWorkerRules = { ...(state.rosterDocs[cat]?.workerRules || {}) };
+  delete nextWorkerRules[name];
+  await saveRosterDoc(cat, { workers, workerRules: nextWorkerRules });
+  if (editingWorkerRuleTarget?.cat === cat && editingWorkerRuleTarget?.name === name) {
+    editingWorkerRuleTarget = null;
+    $('workerRuleEditor')?.classList.add('hidden');
+  }
+  toast(`Removed ${name}.`, 'success');
 }
 
 /* ==========================================================================

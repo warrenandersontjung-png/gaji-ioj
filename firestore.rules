@@ -86,32 +86,9 @@ service cloud.firestore {
       return (val is int || val is float) && val >= 0;
     }
 
-    // Validate performance & incentive metrics map
+    // Validate performance & incentive metrics map (supports dynamic rule keys)
     function isValidMetrics(m) {
-      return m is map &&
-        m.size() <= 20 &&
-        m.keys().hasOnly([
-          'unitCount',
-          'insentifOverride',
-          'sales2MonthsAgo',
-          'sales3Months', // Legacy key from early 2026-09 records
-          'instalasiHpzAmount',
-          'pasangGpsUnits',
-          'cekGpsUnits',
-          'pasangCctvUnits',
-          'servisCctvUnits',
-          'cleaningServiceAllowance'
-        ]) &&
-        (!('unitCount' in m) || isNonNegativeNumber(m.unitCount)) &&
-        (!('insentifOverride' in m) || isNonNegativeNumber(m.insentifOverride)) &&
-        (!('sales2MonthsAgo' in m) || isNonNegativeNumber(m.sales2MonthsAgo)) &&
-        (!('sales3Months' in m) || isNonNegativeNumber(m.sales3Months)) &&
-        (!('instalasiHpzAmount' in m) || isNonNegativeNumber(m.instalasiHpzAmount)) &&
-        (!('pasangGpsUnits' in m) || isNonNegativeNumber(m.pasangGpsUnits)) &&
-        (!('cekGpsUnits' in m) || isNonNegativeNumber(m.cekGpsUnits)) &&
-        (!('pasangCctvUnits' in m) || isNonNegativeNumber(m.pasangCctvUnits)) &&
-        (!('servisCctvUnits' in m) || isNonNegativeNumber(m.servisCctvUnits)) &&
-        (!('cleaningServiceAllowance' in m) || isNonNegativeNumber(m.cleaningServiceAllowance));
+      return m is map && m.size() <= 30;
     }
 
     // Strict validator for creating monthly payroll submissions in `payroll_records`
@@ -143,6 +120,8 @@ service cloud.firestore {
           'kasbonKantor',
           'isLombok',
           'metrics',
+          'appliedRules',
+          'ruleFlags',
           'timestamp',
           'submittedBy',
           'dateISO'
@@ -164,6 +143,8 @@ service cloud.firestore {
         isNonNegativeNumber(data.kasbonKantor) &&
         data.isLombok is bool &&
         isValidMetrics(data.metrics) &&
+        (!('appliedRules' in data) || (data.appliedRules is list && data.appliedRules.size() <= 30)) &&
+        (!('ruleFlags' in data) || (data.ruleFlags is map && data.ruleFlags.size() <= 10)) &&
         (!('timestamp' in data) || data.timestamp is timestamp) &&
         (!('submittedBy' in data) || (data.submittedBy is string && data.submittedBy.size() <= 100)) &&
         (!('dateISO' in data) || (data.dateISO is string && data.dateISO.size() <= 50));
@@ -196,6 +177,8 @@ service cloud.firestore {
           'kasbonKantor',
           'isLombok',
           'metrics',
+          'appliedRules',
+          'ruleFlags',
           'timestamp',
           'submittedBy',
           'dateISO'
@@ -220,6 +203,8 @@ service cloud.firestore {
         (!('kasbonLama' in data) || isNonNegativeNumber(data.kasbonLama)) &&
         (!('potonganKasbon' in data) || isNonNegativeNumber(data.potonganKasbon)) &&
         (!('isLombok' in data) || data.isLombok is bool) &&
+        (!('appliedRules' in data) || (data.appliedRules is list && data.appliedRules.size() <= 30)) &&
+        (!('ruleFlags' in data) || (data.ruleFlags is map && data.ruleFlags.size() <= 10)) &&
         (!('dateISO' in data) || (data.dateISO is string && data.dateISO.size() <= 50));
     }
 
@@ -254,16 +239,19 @@ service cloud.firestore {
         (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
-    // Validator for roster categories in `worker_roster`
+    // Validator for roster categories & dynamic rules in `worker_roster`
     function isValidWorkerRoster(data, categoryName) {
       return data.keys().hasAll(['category', 'workers']) &&
-        data.keys().hasOnly(['category', 'workers']) &&
+        data.keys().hasOnly(['category', 'workers', 'rules', 'workerRules', 'updatedAt']) &&
         data.category is string &&
         data.category.size() >= 1 &&
         data.category.size() <= 50 &&
         data.category == categoryName &&
         data.workers is list &&
-        data.workers.size() <= 200;
+        data.workers.size() <= 200 &&
+        (!('rules' in data) || (data.rules is list && data.rules.size() <= 30)) &&
+        (!('workerRules' in data) || (data.workerRules is map && data.workerRules.size() <= 200)) &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     // Validator for admin-submitted inputs in `payroll_inputs`
@@ -351,11 +339,11 @@ service cloud.firestore {
       allow delete: if isOwner() && request.auth.uid != uid && resource.data.role == 'admin';
     }
 
-    // 2. Department Worker Roster
+    // 2. Department Worker Roster, Categories & Dynamic Rules
     match /worker_roster/{categoryName} {
       allow read: if isOwner() || (isStaff() && inMyCategories(categoryName));
       allow create, update: if isOwner() && isValidWorkerRoster(request.resource.data, categoryName);
-      allow delete: if false; // Protect categories from accidental deletion
+      allow delete: if isOwner();
     }
 
     // 3. Default Wages & Loan Configuration (Owner only)

@@ -351,16 +351,53 @@
     </section>
   </main>
 
-  <!-- Worker Roster Modal -->
+  <!-- Worker Roster, Categories & Rules Modal -->
   <div id="workerRosterModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-base/70 p-4 backdrop-blur-xl">
-    <div class="glass glow-warn max-h-[90vh] w-full max-w-lg space-y-6 overflow-y-auto rounded-3xl p-6 sm:p-7 shadow-2xl">
+    <div class="glass glow-warn max-h-[90vh] w-full max-w-2xl space-y-6 overflow-y-auto rounded-3xl p-6 sm:p-7 shadow-2xl">
       <div class="flex items-start justify-between border-b border-line/70 pb-4">
-        <h3 class="text-lg font-bold text-warn">Worker Roster Management</h3>
+        <div>
+          <h3 class="text-lg font-bold text-warn">Categories, Roster &amp; Payroll Rules</h3>
+          <p class="mt-0.5 text-xs text-muted">Manage categories, workers, and per-category or per-person calculation rules in Firebase.</p>
+        </div>
         <button type="button" id="closeWorkerRosterModalBtn" aria-label="Close" class="rounded-xl p-1.5 text-muted transition-colors hover:bg-panel hover:text-fg">
           <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
       </div>
 
+      <!-- Categories & Category Rules -->
+      <section class="space-y-4 rounded-2xl border border-brand/30 bg-inset/60 p-5 shadow-inner">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-brand">Categories &amp; Category Rules</span>
+          <button type="button" id="seedStarterRulesBtn" class="rounded-lg border border-warn/40 bg-warn/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-warn transition-colors hover:bg-warn/20">Seed Starter Categories &amp; Rules</button>
+        </div>
+
+        <form id="addCategoryForm" class="flex flex-col gap-2 sm:flex-row" novalidate>
+          <input type="text" id="newCategoryNameInput" required maxlength="50" placeholder="New category name (e.g. Marketing)" class="field flex-1 text-xs" />
+          <button type="submit" class="btn btn-brand shrink-0 !py-2.5 text-xs">+ Add Category</button>
+        </form>
+
+        <div class="flex flex-wrap items-center gap-2 border-t border-line/50 pt-3">
+          <select id="ruleCategorySelect" class="field flex-1 text-xs font-semibold"></select>
+          <button type="button" id="deleteCategoryBtn" class="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-danger transition-all hover:bg-danger/25">Delete Category</button>
+        </div>
+
+        <div id="categoryRulesList" class="divide-y divide-line/50 rounded-xl border border-line/60 bg-panel/40 px-3"></div>
+
+        <form id="addCategoryRuleForm" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2" novalidate>
+          <input type="text" id="catRuleLabel" required placeholder="Rule label (e.g. Bonus Penjualan GPS)" class="field text-xs" />
+          <select id="catRuleType" class="field text-xs">
+            <option value="per_unit">Per Unit (Units × Rate)</option>
+            <option value="percentage">Percentage (% of Amount)</option>
+            <option value="fixed">Fixed Allowance (Auto-added)</option>
+            <option value="insentif_override">Insentif Override</option>
+          </select>
+          <input type="number" id="catRuleRate" min="0" step="any" value="0" placeholder="Rate (IDR or % e.g. 1)" class="field font-mono text-xs" />
+          <input type="text" id="catRuleCombineGroup" placeholder="Optional group (e.g. Pasang + Cek)" class="field text-xs" />
+          <button type="submit" class="btn btn-ghost sm:col-span-2 !border-brand/40 !text-brand !py-2 text-xs">+ Add Category Rule</button>
+        </form>
+      </section>
+
+      <!-- Add Worker -->
       <form id="addWorkerForm" class="space-y-4 rounded-2xl border border-line/70 bg-inset/60 p-5 shadow-inner" novalidate>
         <div class="flex items-center gap-2">
           <span class="h-2 w-2 rounded-full bg-warn"></span>
@@ -373,6 +410,7 @@
         <button type="submit" class="btn btn-warn w-full !py-3 text-xs shadow-md">+ Add to Roster</button>
       </form>
 
+      <!-- Active Roster Directory -->
       <div class="space-y-3.5">
         <div class="flex items-center justify-between gap-3">
           <span class="text-[11px] font-bold uppercase tracking-wider text-fg-soft">Active Roster Directory</span>
@@ -380,6 +418,41 @@
         </div>
         <div id="rosterListContainer" class="max-h-64 divide-y divide-line/60 overflow-y-auto rounded-2xl border border-line/70 bg-inset/60 p-2 shadow-inner"></div>
       </div>
+
+      <!-- Per-Person Rule Editor -->
+      <section id="workerRuleEditor" class="hidden space-y-4 rounded-2xl border border-warn/40 bg-warn/5 p-5 shadow-inner">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-warn">Per-Person Rules</span>
+            <h4 id="workerRuleTitle" class="text-sm font-bold text-fg">—</h4>
+          </div>
+          <button type="button" id="closeWorkerRuleEditorBtn" class="rounded-lg px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted hover:bg-panel hover:text-fg">Close</button>
+        </div>
+
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs text-fg-soft">
+          <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleInherit" class="accent-warn" checked /> Inherit category rules</label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleIsLombok" class="accent-warn" /> Lombok worker (no Kerajinan)</label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleExcludeBase" class="accent-warn" /> Exclude Base Salary</label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleExcludeInsentif" class="accent-warn" /> Exclude Insentif</label>
+        </div>
+
+        <div id="workerRulesList" class="divide-y divide-line/50 rounded-xl border border-line/60 bg-panel/40 px-3"></div>
+
+        <form id="addWorkerRuleForm" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2" novalidate>
+          <input type="text" id="workerRuleLabel" required placeholder="Person rule label" class="field text-xs" />
+          <select id="workerRuleType" class="field text-xs">
+            <option value="per_unit">Per Unit (Units × Rate)</option>
+            <option value="percentage">Percentage (% of Amount)</option>
+            <option value="fixed">Fixed Allowance (Auto-added)</option>
+            <option value="insentif_override">Insentif Override</option>
+          </select>
+          <input type="number" id="workerRuleRate" min="0" step="any" value="0" placeholder="Rate (IDR or % e.g. 1)" class="field font-mono text-xs" />
+          <input type="text" id="workerRuleCombineGroup" placeholder="Optional group" class="field text-xs" />
+          <button type="submit" class="btn btn-warn sm:col-span-2 !py-2 text-xs">+ Add Person Rule</button>
+        </form>
+
+        <button type="button" id="saveWorkerRuleFlagsBtn" class="btn btn-success w-full !py-2.5 text-xs">Save Person Flags</button>
+      </section>
     </div>
   </div>
 

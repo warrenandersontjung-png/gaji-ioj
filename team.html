@@ -104,7 +104,6 @@
   </main>
 
   <script type="module">
-    import { CATEGORIES } from "./categories.js";
     import { auth, db, firebaseConfig, requireRole, logout } from "./firebase-init.js";
     import { initializeSidebar } from "./sidebar.js";
     import { initializeApp, getApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
@@ -123,9 +122,29 @@
       element.classList.remove('hidden', 'border-danger/40', 'text-danger', 'border-success/40', 'text-success');
       element.classList.add(isError ? 'border-danger/40' : 'border-success/40', isError ? 'text-danger' : 'text-success');
     };
+    let categories = [];
+    async function loadCategories() {
+      const snap = await getDocs(collection(db, 'worker_roster'));
+      const cats = [];
+      snap.forEach((d) => {
+        const docData = d.data();
+        const cat = docData.category || d.id;
+        if (cat) cats.push(cat);
+      });
+      categories = [...new Set(cats)].sort((a, b) => a.localeCompare(b));
+    }
+
     const makeCategoryChecklist = (container, selected = []) => {
       container.replaceChildren();
-      CATEGORIES.forEach((category) => {
+      const merged = [...new Set([...categories, ...(Array.isArray(selected) ? selected.filter((c) => typeof c === 'string') : [])])].sort((a, b) => a.localeCompare(b));
+      if (merged.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'col-span-full text-xs text-muted';
+        empty.textContent = 'No categories found in Firebase. Create categories in the Payroll Dashboard first.';
+        container.appendChild(empty);
+        return;
+      }
+      merged.forEach((category) => {
         const label = document.createElement('label');
         label.className = 'flex items-center gap-2 text-sm text-fg-soft';
         const checkbox = document.createElement('input');
@@ -149,8 +168,6 @@
     };
     const roleLabel = (value) => typeof value === 'string' ? value : '';
     const categoryLabel = (value) => Array.isArray(value) ? value.filter((category) => typeof category === 'string').join(', ') || 'None' : 'None';
-
-    makeCategoryChecklist($('newCategoryList'));
     $('themeToggleBtn').addEventListener('click', () => {
       const next = document.documentElement.classList.contains('light') ? 'dark' : 'light';
       try { localStorage.setItem('payrollTheme', next); } catch (error) { message(`Could not save theme preference: ${error.message}`, true); }
@@ -167,6 +184,12 @@
     document.body.classList.remove('hidden');
     $('exitSessionBtn').addEventListener('click', () => { logout(); });
     initializeSidebar({ role, displayName: displayName || user.email || 'Owner', currentSection: 'team' });
+    try {
+      await loadCategories();
+    } catch (error) {
+      message(`Could not load categories: ${errorMessage(error)}`, true);
+    }
+    makeCategoryChecklist($('newCategoryList'));
 
     async function loadRoles() {
       const list = $('rolesList');
