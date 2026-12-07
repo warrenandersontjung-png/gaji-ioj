@@ -697,8 +697,11 @@
           }
 
           const oldRec = oldRecordSnap.data();
+          const oldKasbonLama = Number(oldRec.kasbonLama) || 0;
           const oldPotongan = Number(oldRec.potonganKasbon) || 0;
-          const potonganDiff = oldPotongan - newPotongan;
+          const oldSisa = Math.max(0, oldKasbonLama - oldPotongan);
+          const newSisa = Math.max(0, newKasbonLama - newPotongan);
+          const sisaDiff = newSisa - oldSisa;
 
           const oldWageRef = doc(db, 'default_wages', oldName);
           const oldWageSnap = await transaction.get(oldWageRef);
@@ -750,7 +753,7 @@
                   defaultGajiPokok: newGajiPokok,
                   uangMakan: newUangMakan,
                   insentif: newInsentif,
-                  kasbonLama: newKasbonLama,
+                  kasbonLama: newSisa,
                   potonganKasbon: rawPotongan,
                   kasbonKantor: 0
                 };
@@ -760,18 +763,18 @@
               {
                 ...baseWage,
                 workerName: newWorkerName,
-                kasbonLama: Math.max(0, existingTargetLama + potonganDiff),
+                kasbonLama: Math.max(0, existingTargetLama + sisaDiff),
                 updatedAt: serverTimestamp()
               },
               { merge: true }
             );
-          } else if (potonganDiff !== 0) {
+          } else if (sisaDiff !== 0) {
             const currentLama = oldWageSnap.exists() ? (oldWageSnap.data().kasbonLama || 0) : 0;
             transaction.set(
               oldWageRef,
               {
                 workerName: newWorkerName,
-                kasbonLama: Math.max(0, currentLama + potonganDiff),
+                kasbonLama: Math.max(0, currentLama + sisaDiff),
                 updatedAt: serverTimestamp()
               },
               { merge: true }
