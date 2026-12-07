@@ -249,8 +249,19 @@
   <div id="toastHost" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module">
-    import { doc, updateDoc, setDoc, getDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { doc, setDoc, getDoc, deleteDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
     import { db, requireRole } from "./firebase-init.js";
+    import {
+      CATEGORIES,
+      BONUS_KERAJINAN,
+      CLEANING_ALLOWANCE,
+      RATES,
+      LOMBOK_NAMES,
+      resolveLoan,
+      isLombokWorker as isLombok,
+      isKerajinanEligible,
+      calculateTotalWage
+    } from "./payroll-utils.js";
 
     const { role } = await requireRole(['owner']);
     document.body.classList.remove('hidden');
@@ -259,11 +270,6 @@
     const formatMoney = (v) => { const digits = String(v ?? '').replace(/\D/g, ''); return digits ? nf.format(Number(digits)) : ''; };
     const parseMoney = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
     const rupiah = (n) => `Rp ${nf.format(Math.round(Number(n) || 0))}`;
-
-    const BONUS_KERAJINAN = 300_000, CLEANING_ALLOWANCE = 1_000_000;
-    const RATES = { gpsUnit: 5_000, gpsInstall: 25_000, gpsCheck: 15_000, cctvInstall: 25_000, cctvService: 15_000, salesCommission: 0.01 };
-    const CATEGORIES = ["Admin GPS", "Finance HPZ", "Finance VNS", "Admin HPZ", "Team comm", "Sales HPZ", "Gudang", "Driver", "Mekanik HPZ", "Mekanik GPS", "Mekanik CCTV", "Helper"];
-    const LOMBOK_NAMES = new Set(["Efendi Zulsilhamdi", "Afrilia Indriyani", "Iwan Pratama", "Ni Kadek Dwina Suryani Dewi"]);
 
     function toast(message, type = 'info', ms = 3600) {
       const host = $('toastHost'); const el = document.createElement('div');
@@ -298,40 +304,7 @@
       return new Date(y, m - 1, 1);
     }
 
-    function resolveLoan(rec) {
-      const kasbonLama = Math.max(0, Number(rec.kasbonLama) || 0); const rawDeduct = Math.max(0, Number(rec.potonganKasbon) || 0);
-      const potongan = kasbonLama > 0 && rawDeduct > 0 ? Math.min(rawDeduct, kasbonLama) : 0;
-      return { kasbonLama, potonganKasbon: potongan, kasbonKantor: Math.max(0, Number(rec.kasbonKantor) || 0), sisaKasbon: Math.max(0, kasbonLama - potongan) };
-    }
-    function isLombok(rec) { return !!(rec?.isLombok || LOMBOK_NAMES.has(rec?.workerName)); }
-    function isKerajinanEligible(rec) { 
-      if (isLombok(rec)) return false; 
-      return rec.hasKerajinanBonus === true || rec.hasKerajinanBonus === 'true'; 
-    }
 
-    function calculateTHP(rec, opts) {
-      const { gajiPokok, uangMakan, insentif, potonganKasbon, kasbonKantor, kerajinanEligible, metrics } = opts;
-      const bonusKerajinan = kerajinanEligible ? BONUS_KERAJINAN : 0; const deductions = (potonganKasbon || 0) + (kasbonKantor || 0); const m = metrics || {};
-      
-      switch (rec.workerType) {
-        case 'Admin GPS': {
-          const gpsBonus = (rec.workerName === 'Tri Maharani') ? 0 : (m.unitCount || 0) * RATES.gpsUnit;
-          return gajiPokok + uangMakan + insentif + bonusKerajinan + gpsBonus - deductions;
-        }
-        case 'Sales HPZ': {
-          if (rec.workerName === 'Richard Antonius') return uangMakan + bonusKerajinan + (m.sales2MonthsAgo || 0) * RATES.salesCommission - deductions;
-          return gajiPokok + uangMakan + insentif + bonusKerajinan - deductions;
-        }
-        case 'Mekanik HPZ': {
-          const insBonus = (rec.workerName === 'Rohmad Imam Safii') ? (m.instalasiHpzAmount || 0) * RATES.salesCommission : 0;
-          return gajiPokok + uangMakan + insentif + bonusKerajinan + insBonus - deductions;
-        }
-        case 'Mekanik GPS': return gajiPokok + uangMakan + insentif + bonusKerajinan + (m.pasangGpsUnits || 0) * RATES.gpsInstall + (m.cekGpsUnits || 0) * RATES.gpsCheck - deductions;
-        case 'Mekanik CCTV': return gajiPokok + uangMakan + insentif + bonusKerajinan + (m.pasangCctvUnits || 0) * RATES.cctvInstall + (m.servisCctvUnits || 0) * RATES.cctvService - deductions;
-        case 'Helper': return gajiPokok + uangMakan + insentif + bonusKerajinan + (m.pasangGpsUnits || 0) * RATES.gpsInstall + (m.cekGpsUnits || 0) * RATES.gpsCheck + (m.cleaningServiceAllowance ?? CLEANING_ALLOWANCE) - deductions;
-        default: return gajiPokok + uangMakan + insentif + bonusKerajinan - deductions;
-      }
-    }
 
     function renderPayslipView(record) {
       if (!record) return;
@@ -389,7 +362,7 @@
           break;
         case 'Mekanik HPZ': 
           if (record.workerName === 'Rohmad Imam Safii') {
-              variableAmt = (m.instalasiHpzAmount || 0) * RATES.salesCommission; $('metricsText').textContent = `Monthly installation sales: ${rupiah(m.instalasiHpzAmount || 0)} (1% commission)`; $('variableBonusLabel').textContent = 'Komisi Instalasi HPZ (1%)';
+              variableAmt = Math.round((m.instalasiHpzAmount || 0) * RATES.salesCommission); $('metricsText').textContent = `Monthly installation sales: ${rupiah(m.instalasiHpzAmount || 0)} (1% commission)`; $('variableBonusLabel').textContent = 'Instalasi HPZ (1%)';
           } else {
               metricsBox.classList.add('hidden'); varRow.classList.add('hidden'); varRow.classList.remove('flex');
           }
@@ -430,7 +403,7 @@
       if (loan.kasbonKantor > 0) { kantorRow.classList.remove('hidden'); kantorRow.classList.add('flex'); $('kasbonKantorDisplay').textContent = `-${rupiah(loan.kasbonKantor)}`; }
       else { kantorRow.classList.add('hidden'); kantorRow.classList.remove('flex'); }
 
-      const net = calculateTHP(record, { gajiPokok: Number(record.defaultGajiPokok || 0), uangMakan: Number(record.uangMakan || 0), insentif: insentifValue, potonganKasbon: loan.potonganKasbon, kasbonKantor: loan.kasbonKantor, kerajinanEligible: isKerajinanEligible(record), metrics: m });
+      const net = calculateTotalWage({ ...record, defaultGajiPokok: Number(record.defaultGajiPokok || 0), uangMakan: Number(record.uangMakan || 0), insentif: insentifValue, kasbonLama: loan.kasbonLama, potonganKasbon: loan.potonganKasbon, kasbonKantor: loan.kasbonKantor, metrics: m });
       $('totalWageDisplay').textContent = rupiah(net);
       const stamp = record.formattedDateTime || (record.dateISO ? new Date(record.dateISO).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
       $('dateDisplay').textContent = stamp;
@@ -470,7 +443,7 @@
           }
           break;
         case 'Mekanik HPZ': 
-          if (record.workerName === 'Rohmad Imam Safii') earnings.push([`Komisi Instalasi 1% (${rupiah(m.instalasiHpzAmount || 0)})`, Math.round((m.instalasiHpzAmount || 0) * RATES.salesCommission)]); 
+          if (record.workerName === 'Rohmad Imam Safii') earnings.push([`Instalasi HPZ (1%) (${rupiah(m.instalasiHpzAmount || 0)})`, Math.round((m.instalasiHpzAmount || 0) * RATES.salesCommission)]); 
           break;
         case 'Mekanik GPS': {
           const mgP = (m.pasangGpsUnits || 0) * RATES.gpsInstall; const mgC = (m.cekGpsUnits || 0) * RATES.gpsCheck;
@@ -577,7 +550,7 @@
     editModal.addEventListener('click', (e) => { if (e.target === editModal) closeModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !editModal.classList.contains('hidden')) closeModal(); });
 
-    async function readRosterCategory(cat) { try { const snap = await getDoc(doc(db, 'worker_roster', cat)); if (snap.exists() && Array.isArray(snap.data().workers)) return snap.data().workers.slice(); } catch (_err) { /* ignore */ } return (DEFAULT_ROSTER_FALLBACK[cat] || []).slice(); }
+    async function readRosterCategory(cat) { try { const snap = await getDoc(doc(db, 'worker_roster', cat)); if (snap.exists() && Array.isArray(snap.data().workers)) return snap.data().workers.slice(); } catch (_err) { /* ignore */ } return []; }
     async function migrateRosterIdentity(oldName, oldCat, newName, newCat) {
       if (oldName === newName && oldCat === newCat) return;
       try {
@@ -591,17 +564,6 @@
           const newList = await readRosterCategory(newCat);
           await setDoc(doc(db, 'worker_roster', newCat), { category: newCat, workers: [...new Set([...newList, newName])].sort((a, b) => a.localeCompare(b)) });
         }
-        try {
-          const cached = JSON.parse(localStorage.getItem('payrollRoster')) || structuredClone(DEFAULT_ROSTER_FALLBACK);
-          if (oldCat === newCat) {
-            if (cached[oldCat]) cached[oldCat] = [...new Set(cached[oldCat].map((w) => (w === oldName ? newName : w)))].sort((a, b) => a.localeCompare(b));
-          } else {
-            if (cached[oldCat]) cached[oldCat] = cached[oldCat].filter((w) => w !== oldName);
-            if (!cached[newCat]) cached[newCat] = [];
-            cached[newCat] = [...new Set([...cached[newCat], newName])].sort((a, b) => a.localeCompare(b));
-          }
-          localStorage.setItem('payrollRoster', JSON.stringify(cached));
-        } catch (_) { /* ignore */ }
       } catch (_err) { toast('Warning: worker roster could not be updated.', 'error', 5000); }
     }
     async function deleteStaleWageDoc(oldName, newName) {
@@ -615,8 +577,6 @@
         if (!stillInRoster) await deleteDoc(doc(db, 'default_wages', oldName));
       } catch (_err) { /* ignore */ }
     }
-
-    const DEFAULT_ROSTER_FALLBACK = { "Admin GPS": ["Mei Dhea Cahya Ardika", "Tri Maharani"], "Finance HPZ": ["Wahyuningsih"], "Finance VNS": ["Christy Martika"], "Admin HPZ": ["Ni Luh Ayu Atmi Kamaratih", "Widya Nurliza", "Ni Luh Febriyanti", "Aldina Verbiana", "Afrilia Indriyani", "Ni Kadek Dwina Suryani Dewi"], "Team comm": ["Tio Atrik Herdiansyah"], "Sales HPZ": ["Richard Antonius", "Iwan Pratama"], "Gudang": ["Pande Gede Ngurah Dana", "Ashera Devi Swarna Vista", "Nadia Ayu Riskiyah Putri", "Ganna Sine Kustury Vegat"], "Driver": ["Hersi Arnantyo", "Wiraganda Pattiwaellapia"], "Mekanik HPZ": ["Rohmad Imam Safii", "Ahmad Ardy Firmansyah", "Candra Bayu Pratama", "Munhamir Amin Almadkur", "Efendi Zulsilhamdi"], "Mekanik GPS": ["Heri Hermansah", "Hauzi Alwi"], "Mekanik CCTV": ["Jackson M Bessie", "Stefanus Rofinus R C"], "Helper": ["Yoyok Ujianto"] };
 
     editBtn.addEventListener('click', async () => {
       if (!data) return; editBtn.disabled = true;
@@ -723,25 +683,110 @@
       const submitBtn = editForm.querySelector('button[type="submit"]'); submitBtn.disabled = true;
 
       try {
-        await updateDoc(doc(db, 'payroll_records', data.id), {
-          workerName: newWorkerName, workerType: newWorkerCategory, recordMonth: newRecordMonth,
-          hasKerajinanBonus: newKerajinan, kasbonKantor: newKasbonKantor, potonganKasbon: newPotongan,
-          kasbonLama: newKasbonLama, defaultGajiPokok: newGajiPokok, uangMakan: newUangMakan, insentif: newInsentif, metrics: newMetrics
+        const newRecordId = `${newWorkerName}__${newRecordMonth}`;
+        const identityChanged = oldName !== newWorkerName || oldMonth !== newRecordMonth;
+        let finalRecordId = data.id;
+
+        await runTransaction(db, async (transaction) => {
+          const oldRecordRef = doc(db, 'payroll_records', data.id);
+          const oldRecordSnap = await transaction.get(oldRecordRef);
+          if (!oldRecordSnap.exists()) {
+            const err = new Error('RECORD_NOT_FOUND');
+            err.code = 'record-not-found';
+            throw err;
+          }
+
+          const oldRec = oldRecordSnap.data();
+          const oldPotongan = Number(oldRec.potonganKasbon) || 0;
+          const potonganDiff = oldPotongan - newPotongan;
+
+          const oldWageRef = doc(db, 'default_wages', oldName);
+          const oldWageSnap = await transaction.get(oldWageRef);
+          const newWageRef = doc(db, 'default_wages', newWorkerName);
+          const newWageSnap = oldName !== newWorkerName ? await transaction.get(newWageRef) : oldWageSnap;
+
+          let targetRef = oldRecordRef;
+          if (identityChanged && newRecordId !== data.id) {
+            targetRef = doc(db, 'payroll_records', newRecordId);
+            const targetSnap = await transaction.get(targetRef);
+            if (targetSnap.exists()) {
+              const err = new Error('DUPLICATE_RECORD');
+              err.code = 'duplicate-record';
+              throw err;
+            }
+          }
+
+          const updatedFields = {
+            workerName: newWorkerName,
+            workerType: newWorkerCategory,
+            recordMonth: newRecordMonth,
+            hasKerajinanBonus: newKerajinan,
+            isLombok: lombokTarget,
+            kasbonKantor: newKasbonKantor,
+            potonganKasbon: newPotongan,
+            kasbonLama: newKasbonLama,
+            defaultGajiPokok: newGajiPokok,
+            uangMakan: newUangMakan,
+            insentif: newInsentif,
+            metrics: newMetrics
+          };
+
+          if (targetRef.id !== oldRecordRef.id) {
+            transaction.set(targetRef, {
+              ...updatedFields,
+              submittedBy: oldRec.submittedBy || data.submittedBy || 'Owner',
+              timestamp: oldRec.timestamp || serverTimestamp()
+            });
+            transaction.delete(oldRecordRef);
+            finalRecordId = targetRef.id;
+          } else {
+            transaction.update(oldRecordRef, updatedFields);
+          }
+
+          if (oldName !== newWorkerName) {
+            const baseWage = oldWageSnap.exists()
+              ? oldWageSnap.data()
+              : {
+                  defaultGajiPokok: newGajiPokok,
+                  uangMakan: newUangMakan,
+                  insentif: newInsentif,
+                  kasbonLama: newKasbonLama,
+                  potonganKasbon: rawPotongan,
+                  kasbonKantor: 0
+                };
+            const existingTargetLama = newWageSnap.exists() ? (newWageSnap.data().kasbonLama || 0) : (baseWage.kasbonLama || 0);
+            transaction.set(
+              newWageRef,
+              {
+                ...baseWage,
+                workerName: newWorkerName,
+                kasbonLama: Math.max(0, existingTargetLama + potonganDiff),
+                updatedAt: serverTimestamp()
+              },
+              { merge: true }
+            );
+          } else if (potonganDiff !== 0) {
+            const currentLama = oldWageSnap.exists() ? (oldWageSnap.data().kasbonLama || 0) : 0;
+            transaction.set(
+              oldWageRef,
+              {
+                workerName: newWorkerName,
+                kasbonLama: Math.max(0, currentLama + potonganDiff),
+                updatedAt: serverTimestamp()
+              },
+              { merge: true }
+            );
+          }
         });
 
         if (oldName !== newWorkerName) {
           await migrateRosterIdentity(oldName, oldCat, newWorkerName, newWorkerCategory);
-          const oldWageSnap = await getDoc(doc(db, 'default_wages', oldName));
-          const currentWageData = oldWageSnap.exists() ? oldWageSnap.data() : { defaultGajiPokok: newGajiPokok, uangMakan: newUangMakan, insentif: newInsentif, kasbonLama: newKasbonLama, potonganKasbon: rawPotongan, kasbonKantor: 0 };
-          currentWageData.workerName = newWorkerName;
-          currentWageData.updatedAt = serverTimestamp();
-          await setDoc(doc(db, 'default_wages', newWorkerName), currentWageData, { merge: true });
           await deleteStaleWageDoc(oldName, newWorkerName);
         } else if (oldCat !== newWorkerCategory) {
           await migrateRosterIdentity(oldName, oldCat, newWorkerName, newWorkerCategory);
         }
 
-        data = { ...data, workerName: newWorkerName, workerType: newWorkerCategory, recordMonth: newRecordMonth, defaultGajiPokok: newGajiPokok, uangMakan: newUangMakan, insentif: newInsentif, kasbonLama: newKasbonLama, potonganKasbon: newPotongan, kasbonKantor: newKasbonKantor, hasKerajinanBonus: newKerajinan, isLombok: lombokTarget, metrics: newMetrics, sisaKasbon: Math.max(0, newKasbonLama - newPotongan) };
+        data = { ...data, id: finalRecordId, workerName: newWorkerName, workerType: newWorkerCategory, recordMonth: newRecordMonth, defaultGajiPokok: newGajiPokok, uangMakan: newUangMakan, insentif: newInsentif, kasbonLama: newKasbonLama, potonganKasbon: newPotongan, kasbonKantor: newKasbonKantor, hasKerajinanBonus: newKerajinan, isLombok: lombokTarget, metrics: newMetrics, sisaKasbon: Math.max(0, newKasbonLama - newPotongan) };
         sessionStorage.setItem('selectedWorker', JSON.stringify(data)); renderPayslipView(data);
         if (returnBtn) returnBtn.href = 'payroll.html#table';
 
@@ -750,7 +795,10 @@
         if (oldCat !== newWorkerCategory) changes.push(`moved to ${newWorkerCategory}`);
         if (oldMonth !== newRecordMonth) changes.push(`period → ${newRecordMonth}`);
         toast(`Payslip updated${changes.length ? ` — ${changes.join(', ')}` : ''}.`, 'success', 5000); closeModal();
-      } catch (_err) { toast('Could not save changes to the database.', 'error'); } 
+      } catch (err) {
+        if (err?.code === 'duplicate-record') toast(`A record for "${newWorkerName}" already exists for ${newRecordMonth}.`, 'error', 5000);
+        else toast('Could not save changes to the database.', 'error');
+      }
       finally { submitBtn.disabled = false; }
     });
   </script>

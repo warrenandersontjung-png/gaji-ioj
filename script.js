@@ -7,39 +7,24 @@ import {
   query, where, getDocs, orderBy, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { db, requireRole, logout } from "./firebase-init.js";
-import { CATEGORIES } from "./categories.js";
 import { initializeSidebar } from "./sidebar.js";
-
-/* --------------------------------------------------------------- constants */
-const BONUS_KERAJINAN    = 300_000;
-const CLEANING_ALLOWANCE = 1_000_000;
-const RATES = { gpsUnit: 5_000, gpsInstall: 25_000, gpsCheck: 15_000, cctvInstall: 25_000, cctvService: 15_000, salesCommission: 0.01 };
-
-const LOMBOK_WORKERS = [
-  { name: "Efendi Zulsilhamdi",         category: "Mekanik HPZ" },
-  { name: "Afrilia Indriyani",           category: "Admin HPZ"   },
-  { name: "Iwan Pratama",                category: "Sales HPZ"   },
-  { name: "Ni Kadek Dwina Suryani Dewi", category: "Admin HPZ"   }
-];
-const LOMBOK_NAMES   = new Set(LOMBOK_WORKERS.map((w) => w.name));
-const LOMBOK_BY_NAME = new Map(LOMBOK_WORKERS.map((w) => [w.name, w.category]));
-
-const DEFAULT_ROSTER = {
-  "Admin GPS": ["Mei Dhea Cahya Ardika", "Tri Maharani"],
-  "Finance HPZ": ["Wahyuningsih"],
-  "Finance VNS": ["Christy Martika"],
-  "Admin HPZ": ["Ni Luh Ayu Atmi Kamaratih", "Widya Nurliza", "Ni Luh Febriyanti", "Aldina Verbiana", "Afrilia Indriyani", "Ni Kadek Dwina Suryani Dewi"],
-  "Team comm": ["Tio Atrik Herdiansyah"], "Sales HPZ": ["Richard Antonius", "Iwan Pratama"],
-  "Gudang": ["Pande Gede Ngurah Dana", "Ashera Devi Swarna Vista", "Nadia Ayu Riskiyah Putri", "Ganna Sine Kustury Vegat"],
-  "Driver": ["Hersi Arnantyo", "Wiraganda Pattiwaellapia"],
-  "Mekanik HPZ": ["Rohmad Imam Safii", "Ahmad Ardy Firmansyah", "Candra Bayu Pratama", "Munhamir Amin Almadkur", "Efendi Zulsilhamdi"],
-  "Mekanik GPS": ["Heri Hermansah", "Hauzi Alwi"], "Mekanik CCTV": ["Jackson M Bessie", "Stefanus Rofinus R C"],
-  "Helper": ["Yoyok Ujianto"]
-};
+import {
+  CATEGORIES,
+  BONUS_KERAJINAN,
+  CLEANING_ALLOWANCE,
+  RATES,
+  LOMBOK_WORKERS,
+  LOMBOK_NAMES,
+  LOMBOK_BY_NAME,
+  resolveLoan,
+  isKerajinanEligible,
+  calculateTotalWage
+} from "./payroll-utils.js";
 
 const $  = (id) => document.getElementById(id);
 const on = (el, evt, fn, opts) => el && el.addEventListener(evt, fn, opts);
-const state = { user: null, uid: null, role: null, isOwner: false, allowedCategories: [], roster: structuredClone(DEFAULT_ROSTER), wages: {}, records: [], inputs: [], pendingInputs: [] };
+const state = { user: null, uid: null, role: null, isOwner: false, allowedCategories: [], roster: {}, wages: {}, records: [], inputs: [], pendingInputs: [] };
+let lombokFormDirty = false;
 let payrollWagesLoaded = false;
 let payrollRecordsLoaded = false;
 const pendingInputQueue = [];
@@ -255,66 +240,19 @@ function populateLombokWorkerDropdown() {
   LOMBOK_WORKERS.forEach((w) => sel.appendChild(new Option(`${w.name} — ${w.category}`, w.name)));
 }
 
-const SETTING_FIELDS = ['settingGajiPokokAmount', 'settingInsentifAmount', 'settingUangMakanAmount', 'settingKasbonLama', 'settingPotonganKasbon', 'settingKasbonKantor'];
+const SETTING_FIELDS = ['settingGajiPokokAmount', 'settingInsentifAmount', 'settingUangMakanAmount', 'settingKasbonLama', 'settingPotonganKasbon'];
 function updateSisaKasbonLive() {
   const lama = parseMoney($('settingKasbonLama').value); const pot = parseMoney($('settingPotonganKasbon').value);
   $('settingSisaKasbonDisplay').textContent = rupiah(Math.max(0, lama - pot));
 }
 function loadSettingsForWorker(workerName) {
   const cfg = state.wages[workerName];
-  const vals = cfg ? { settingGajiPokokAmount: cfg.defaultGajiPokok, settingInsentifAmount: cfg.insentif, settingUangMakanAmount: cfg.uangMakan, settingKasbonLama: cfg.kasbonLama, settingPotonganKasbon: cfg.potonganKasbon, settingKasbonKantor: cfg.kasbonKantor } : Object.fromEntries(SETTING_FIELDS.map((id) => [id, 0]));
+  const vals = cfg ? { settingGajiPokokAmount: cfg.defaultGajiPokok, settingInsentifAmount: cfg.insentif, settingUangMakanAmount: cfg.uangMakan, settingKasbonLama: cfg.kasbonLama, settingPotonganKasbon: cfg.potonganKasbon } : Object.fromEntries(SETTING_FIELDS.map((id) => [id, 0]));
   SETTING_FIELDS.forEach((id) => { $(id).value = formatMoney(vals[id] ?? 0); }); updateSisaKasbonLive();
 }
 on($('settingCategorySelect'), 'change', updateSettingsWorkerDropdown);
 on($('settingWorkerSelect'), 'change', (e) => loadSettingsForWorker(e.target.value));
 on($('settingKasbonLama'), 'input', updateSisaKasbonLive); on($('settingPotonganKasbon'), 'input', updateSisaKasbonLive);
-
-function resolveLoan(record, settings = {}) {
-  const kasbonLama = record.kasbonLama !== undefined ? record.kasbonLama : (settings.kasbonLama || 0);
-  const rawDeduct  = record.potonganKasbon !== undefined ? record.potonganKasbon : (settings.potonganKasbon || 0);
-  const kasbonKantor = record.kasbonKantor !== undefined ? record.kasbonKantor : (settings.kasbonKantor || 0);
-  const potongan = kasbonLama > 0 && rawDeduct > 0 ? Math.min(rawDeduct, kasbonLama) : 0;
-  const finalPotongan = record.potonganKasbon !== undefined ? record.potonganKasbon : potongan;
-  return { kasbonLama, potonganKasbon: finalPotongan, kasbonKantor, sisaKasbon: Math.max(0, kasbonLama - finalPotongan) };
-}
-function isKerajinanEligible(record) { 
-  if (LOMBOK_NAMES.has(record.workerName)) return false; 
-  return record.hasKerajinanBonus === true || record.hasKerajinanBonus === 'true'; 
-}
-
-function calculateTotalWage(record, settings = {}) {
-  const base = record.defaultGajiPokok !== undefined ? record.defaultGajiPokok : (settings.defaultGajiPokok || 0);
-  const meal = record.uangMakan !== undefined ? record.uangMakan : (settings.uangMakan || 0);
-  const m = record.metrics || {};
-  
-  let baseInsentif = record.insentif !== undefined ? record.insentif : (settings.insentif || 0);
-  if (record.workerName === 'Tri Maharani' && m.insentifOverride !== undefined) {
-    baseInsentif = m.insentifOverride;
-  }
-  
-  const bonusKerajinan = isKerajinanEligible(record) ? BONUS_KERAJINAN : 0;
-  const { potonganKasbon, kasbonKantor } = resolveLoan(record, settings);
-  const ded = potonganKasbon + kasbonKantor; 
-  
-  switch (record.workerType) {
-    case 'Admin GPS': {
-      const gpsSalesBonus = (record.workerName === 'Tri Maharani') ? 0 : (m.unitCount || 0) * RATES.gpsUnit;
-      return base + meal + baseInsentif + bonusKerajinan + gpsSalesBonus - ded;
-    }
-    case 'Sales HPZ': {
-      if (record.workerName === 'Richard Antonius') return meal + bonusKerajinan + (m.sales2MonthsAgo || 0) * RATES.salesCommission - ded;
-      return base + meal + baseInsentif + bonusKerajinan - ded;
-    }
-    case 'Mekanik HPZ': {
-      const instalasiBonus = (record.workerName === 'Rohmad Imam Safii') ? (m.instalasiHpzAmount || 0) * RATES.salesCommission : 0;
-      return base + meal + baseInsentif + bonusKerajinan + instalasiBonus - ded;
-    }
-    case 'Mekanik GPS': return base + meal + baseInsentif + bonusKerajinan + (m.pasangGpsUnits || 0) * RATES.gpsInstall + (m.cekGpsUnits || 0) * RATES.gpsCheck - ded;
-    case 'Mekanik CCTV': return base + meal + baseInsentif + bonusKerajinan + (m.pasangCctvUnits || 0) * RATES.cctvInstall + (m.servisCctvUnits || 0) * RATES.cctvService - ded;
-    case 'Helper': return base + meal + baseInsentif + bonusKerajinan + (m.pasangGpsUnits || 0) * RATES.gpsInstall + (m.cekGpsUnits || 0) * RATES.gpsCheck + (m.cleaningServiceAllowance ?? CLEANING_ALLOWANCE) - ded;
-    default: return base + meal + baseInsentif + bonusKerajinan - ded;
-  }
-}
 
 /* ==========================================================================
    Submit Records & Persist Deductions
@@ -493,6 +431,7 @@ if (state.isOwner) {
     });
 
     toast(`Lombok record for ${workerName} submitted successfully.`, 'success');
+    lombokFormDirty = false;
     $('lombokForm').reset(); $('lombokRecordMonth').value = month; $('lombokKasbonKantorInput').value = '0';
     $('lombokCategoryDisplay').textContent = '—'; $('lombokDynamicInputs').innerHTML = `<p class="md:col-span-2 text-xs italic text-muted">Select a Lombok worker to load their performance fields.</p>`;
   } catch (err) {
@@ -509,7 +448,7 @@ if (state.isOwner) {
     workerName, defaultGajiPokok: parseMoney($('settingGajiPokokAmount').value),
     insentif: parseMoney($('settingInsentifAmount').value), uangMakan: parseMoney($('settingUangMakanAmount').value),
     kasbonLama: parseMoney($('settingKasbonLama').value), potonganKasbon: parseMoney($('settingPotonganKasbon').value),
-    kasbonKantor: parseMoney($('settingKasbonKantor').value), updatedAt: serverTimestamp()
+    updatedAt: serverTimestamp()
   };
   try { await setDoc(doc(db, 'default_wages', workerName), payload); toast(`Wage & loan configuration saved for ${workerName}.`, 'success'); e.target.reset(); $('settingSisaKasbonDisplay').textContent = 'Rp 0'; updateSettingsWorkerDropdown(); }
   catch (_err) { toast('Failed to save configuration.', 'error'); }
@@ -521,9 +460,9 @@ if (state.isOwner) {
    ========================================================================== */
 if (state.isOwner) {
   onSnapshot(collection(db, 'worker_roster'), (snap) => {
-    const merged = structuredClone(DEFAULT_ROSTER);
-    snap.forEach((d) => { const { category, workers } = d.data(); if (category && Array.isArray(workers) && workers.length > 0) merged[category] = workers; });
-    state.roster = merged; try { localStorage.setItem('payrollRoster', JSON.stringify(merged)); } catch (_) { /* ignore */ }
+    const merged = {};
+    snap.forEach((d) => { const { category, workers } = d.data(); if (category && Array.isArray(workers)) merged[category] = workers; });
+    state.roster = merged;
     updateWorkerOptions(); updateSettingsWorkerDropdown(); renderRosterList();
   }, (err) => {
     console.error('worker_roster listener error:', err);
@@ -535,11 +474,11 @@ if (state.isOwner) {
     onSnapshot(doc(db, 'worker_roster', cat), (snap) => {
       if (snap.exists()) adminRosterDocs.set(cat, snap.data());
       else adminRosterDocs.delete(cat);
-      const merged = structuredClone(DEFAULT_ROSTER);
+      const merged = {};
       adminRosterDocs.forEach(({ category, workers }) => {
-        if (category && Array.isArray(workers) && workers.length > 0) merged[category] = workers;
+        if (category && Array.isArray(workers)) merged[category] = workers;
       });
-      state.roster = merged; try { localStorage.setItem('payrollRoster', JSON.stringify(merged)); } catch (_) { /* ignore */ }
+      state.roster = merged;
       updateWorkerOptions(); updateSettingsWorkerDropdown(); renderRosterList();
     }, (err) => {
       console.error(`worker_roster (${cat}) listener error:`, err);
@@ -558,9 +497,9 @@ if (state.isOwner) {
     });
     state.wages = map;
     payrollWagesLoaded = true;
-    
+
     const selectedLombok = $('lombokWorker')?.value;
-    if (selectedLombok && map[selectedLombok]) {
+    if (!lombokFormDirty && selectedLombok && map[selectedLombok]) {
         const cfg = map[selectedLombok];
         $('lombokUangMakanInput').value = formatMoney(cfg.uangMakan || 0);
         $('lombokInsentifInput').value = formatMoney(cfg.insentif || 0);
@@ -1204,60 +1143,7 @@ function renderOverview() {
   });
 }
 
-function renderPayrollTableLegacy() {
-  if (!state.isOwner || !$('payrollTableBody')) return;
-  const cat = $('tableCategoryFilter').value, search = $('tableSearchInput').value.trim().toLowerCase(), period = $('tablePeriodFilter').value;
-  const filtered = state.records.filter((r) => {
-    const isLombok = LOMBOK_NAMES.has(r.workerName); let catMatch = true;
-    if (cat === 'LOMBOK') catMatch = isLombok; else if (cat !== 'ALL' && cat !== 'SEP') catMatch = r.workerType === cat;
-    return catMatch && (!period || r.recordMonth === period) && (!search || (r.workerName || '').toLowerCase().includes(search));
-  });
 
-  if (cat === 'LOMBOK') $('summarySubtext').textContent = period ? `Lombok-only commitment for ${monthLabel(period)}.` : 'Total Lombok payroll commitment across all recorded periods.';
-  else $('summarySubtext').textContent = period ? `Total net payroll commitment for ${monthLabel(period)}.` : 'Total net payroll commitment across all recorded periods.';
-
-  if (filtered.length === 0) {
-    $('payrollTableBody').innerHTML = `<tr><td colspan="13" class="p-10 text-center text-xs text-dim">No matching financial records found.</td></tr>`;
-    $('payrollTableFooter').innerHTML = ''; $('grandTotalWageDisplay').textContent = 'Rp 0'; $('grandTotalRecordCount').textContent = '0 Submissions Included'; return;
-  }
-
-  const groups = new Map();
-  filtered.forEach((r) => { const key = monthLabel(r.recordMonth); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(r); });
-  const frag = document.createDocumentFragment(); let grandTotal = 0;
-
-  for (const [monthYear, records] of groups) {
-    const head = document.createElement('tr'); head.className = 'border-y border-line bg-inset'; head.innerHTML = `<td colspan="13" class="px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-brand">${monthYear} — ${records.length} submission${records.length === 1 ? '' : 's'}</td>`; frag.appendChild(head);
-
-    for (const record of records) {
-      const settings = state.wages[record.workerName] || {};
-      const { potonganKasbon, kasbonKantor, sisaKasbon } = resolveLoan(record, settings);
-      const totalWage = calculateTotalWage(record, settings); grandTotal += totalWage;
-
-      const isLombokRec = LOMBOK_NAMES.has(record.workerName);
-      const kerajinanBadge = isKerajinanEligible(record) ? `<span class="rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success">Yes</span>` : `<span class="rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 text-[10px] font-semibold text-danger">No</span>`;
-      const lombokBadge = isLombokRec ? `<span class="ml-2 inline-block align-middle rounded border border-warn/50 bg-warn/15 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-warn">Lombok</span>` : '';
-      
-      const actionCell = `<td class="px-3 py-3 text-center space-x-2 whitespace-nowrap sticky right-0 backdrop-blur-md bg-base/90 border-l border-line shadow-[-10px_0_15px_-3px_rgba(0,0,0,0.1)]">
-        <button type="button" class="view-btn rounded-lg border border-brand/40 bg-brand/10 px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-brand transition-all hover:bg-brand/25 active:scale-95" data-id="${record.id}" title="View Payslip">View</button>
-        ${state.isOwner ? `<button type="button" class="delete-btn inline-block rounded-lg border border-danger/40 bg-danger/10 p-1.5 align-middle text-danger transition-all hover:bg-danger/25 active:scale-95" data-id="${record.id}" data-name="${record.workerName}" data-period="${monthShort(record.recordMonth)}" title="Delete submission"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>` : ''}
-      </td>`;
-
-      const row = document.createElement('tr'); row.dataset.recordId = record.id; row.className = `group border-b border-line/40 transition-colors hover:bg-panel/40${isLombokRec ? ' bg-warn/[0.03]' : ''}`;
-      const effectiveGajiPokok = record.defaultGajiPokok !== undefined ? record.defaultGajiPokok : settings.defaultGajiPokok;
-      const effectiveUangMakan = record.uangMakan !== undefined ? record.uangMakan : settings.uangMakan;
-      
-      let effectiveInsentif = record.insentif !== undefined ? record.insentif : settings.insentif;
-      if (record.workerName === 'Tri Maharani' && record.metrics?.insentifOverride !== undefined) {
-          effectiveInsentif = record.metrics.insentifOverride;
-      }
-
-      row.innerHTML = `<td class="px-3 py-3 font-medium text-fg transition-colors group-hover:text-brand">${record.workerName}${lombokBadge}</td><td class="px-3 py-3"><span class="rounded-lg border border-line bg-panel/70 px-2 py-1 text-[10px] font-semibold text-fg-soft whitespace-nowrap">${record.workerType}</span></td><td class="px-3 py-3 font-mono text-[11px] text-brand whitespace-nowrap">${monthShort(record.recordMonth)}</td><td class="px-3 py-3 font-mono ${effectiveGajiPokok ? 'font-semibold text-warn' : 'text-dim'}">${rupiah(effectiveGajiPokok || 0)}</td><td class="px-3 py-3 font-mono ${effectiveUangMakan ? 'font-semibold text-success' : 'text-dim'}">${rupiah(effectiveUangMakan || 0)}</td><td class="px-3 py-3 font-mono font-semibold text-success">${rupiah(effectiveInsentif || 0)}</td><td class="px-3 py-3 whitespace-nowrap">${kerajinanBadge}</td><td class="px-3 py-3 font-mono font-semibold text-danger">${rupiah(potonganKasbon)}</td><td class="px-3 py-3 font-mono font-semibold text-danger">${rupiah(kasbonKantor)}</td><td class="px-3 py-3 font-mono font-semibold text-warn">${rupiah(sisaKasbon)}</td><td class="px-3 py-3 bg-success/10 font-mono font-bold text-success">${rupiah(totalWage)}</td><td class="px-3 py-3 text-[10px] text-muted whitespace-nowrap"><span class="font-medium text-fg-soft">${record.submittedBy || '—'}</span><br><span class="font-mono text-[9px] text-dim">${record.formattedDateTime || ''}</span></td>${actionCell}`;
-      frag.appendChild(row);
-    }
-  }
-  $('payrollTableBody').replaceChildren(frag); $('grandTotalWageDisplay').textContent = rupiah(grandTotal); $('grandTotalRecordCount').textContent = `${filtered.length} Submission${filtered.length === 1 ? '' : 's'} Included`;
-  $('payrollTableFooter').innerHTML = `<tr class="bg-success/10 text-success"><td colspan="10" class="p-4 text-right text-[11px] font-extrabold uppercase tracking-wider">Grand Total Payroll Commitment</td><td class="p-4 font-mono text-sm font-extrabold text-success">${rupiah(grandTotal)}</td><td colspan="2" class="p-4 text-[10px] font-normal text-muted">${filtered.length} worker(s)</td></tr>`;
-}
 
 const PAYROLL_TABLE_SORT_KEY = 'payrollTableSort';
 const PAYROLL_TABLE_SORT_FIELDS = new Set([
@@ -1397,11 +1283,23 @@ function createPayrollDetailRow(record, values) {
   heading.textContent = `Pay breakdown · ${values.workerName || 'Worker'}`;
   const list = document.createElement('dl');
   list.className = 'grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8';
+  const m = record.metrics || {};
+  const extraItems = [];
+  if (record.workerType === 'Mekanik GPS' || record.workerType === 'Helper') {
+    const pasangAmt = (m.pasangGpsUnits || 0) * RATES.gpsInstall;
+    const cekAmt = (m.cekGpsUnits || 0) * RATES.gpsCheck;
+    extraItems.push(['Pasang GPS', pasangAmt], ['Cek GPS', cekAmt], ['Pasang + Cek', pasangAmt + cekAmt]);
+  } else if (record.workerType === 'Mekanik CCTV') {
+    const pasangAmt = (m.pasangCctvUnits || 0) * RATES.cctvInstall;
+    const servisAmt = (m.servisCctvUnits || 0) * RATES.cctvService;
+    extraItems.push(['Pasang CCTV', pasangAmt], ['Servis CCTV', servisAmt], ['Pasang + Servis', pasangAmt + servisAmt]);
+  }
   const amounts = [
     ['Base pay', values.baseSalary || 0],
     ['Meal', values.meal || 0],
     ['Kerajinan bonus', values.kerajinanEligible ? BONUS_KERAJINAN : 0],
     ['Incentive', values.insentif || 0],
+    ...extraItems,
     ['Loan deduction', values.potonganKasbon],
     ['Kasbon kantor', values.kasbonKantor],
     ['Remaining loan', values.sisaKasbon],
@@ -1697,18 +1595,56 @@ function renderRosterList() {
   Object.entries(state.roster).forEach(([cat, workers]) => {
     if (filterCat !== 'ALL' && filterCat !== cat) return;
     workers.forEach((name) => {
-      count++; const isLombok = LOMBOK_NAMES.has(name); const item = document.createElement('div'); item.className = 'flex items-center justify-between rounded-lg px-2 py-2 transition-colors hover:bg-panel/70';
-      item.innerHTML = `<div class="flex min-w-0 items-center gap-2"><span class="truncate text-xs font-semibold text-fg">${name}</span><span class="shrink-0 rounded-md bg-panel px-2 py-0.5 font-mono text-[9px] text-muted">${cat}</span>${isLombok ? `<span class="shrink-0 rounded border border-warn/50 bg-warn/15 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-warn">Lombok</span>` : ''}</div><button type="button" class="remove-worker-btn shrink-0 rounded-lg p-1 text-danger transition-all hover:bg-danger/15" data-cat="${cat}" data-name="${name}" title="Remove employee"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>`;
+      count++;
+      const isLombok = LOMBOK_NAMES.has(name);
+      const item = document.createElement('div');
+      item.className = 'flex items-center justify-between rounded-lg px-2 py-2 transition-colors hover:bg-panel/70';
+
+      const info = document.createElement('div');
+      info.className = 'flex min-w-0 items-center gap-2';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'truncate text-xs font-semibold text-fg';
+      nameSpan.textContent = name;
+
+      const catSpan = document.createElement('span');
+      catSpan.className = 'shrink-0 rounded-md bg-panel px-2 py-0.5 font-mono text-[9px] text-muted';
+      catSpan.textContent = cat;
+
+      info.append(nameSpan, catSpan);
+      if (isLombok) {
+        const lombokSpan = document.createElement('span');
+        lombokSpan.className = 'shrink-0 rounded border border-warn/50 bg-warn/15 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-warn';
+        lombokSpan.textContent = 'Lombok';
+        info.appendChild(lombokSpan);
+      }
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'remove-worker-btn shrink-0 rounded-lg p-1 text-danger transition-all hover:bg-danger/15';
+      removeBtn.dataset.cat = cat;
+      removeBtn.dataset.name = name;
+      removeBtn.title = 'Remove employee';
+      removeBtn.innerHTML = '<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
+
+      item.append(info, removeBtn);
       frag.appendChild(item);
     });
   });
-  if (count === 0) rosterListContainer.innerHTML = `<p class="p-4 text-center text-xs italic text-dim">No workers in this category.</p>`; else rosterListContainer.replaceChildren(frag);
+  if (count === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'p-4 text-center text-xs italic text-dim';
+    empty.textContent = 'No workers in this category.';
+    rosterListContainer.replaceChildren(empty);
+  } else {
+    rosterListContainer.replaceChildren(frag);
+  }
 }
 on($('rosterCategoryFilter'), 'change', renderRosterList);
 $('rosterListContainer')?.addEventListener('click', (e) => { const btn = e.target.closest('.remove-worker-btn'); if (btn) removeWorkerFromRoster(btn.dataset.cat, btn.dataset.name); });
 
 async function persistRosterCategory(cat) {
-  try { await setDoc(doc(db, 'worker_roster', cat), { category: cat, workers: state.roster[cat] || [] }); try { localStorage.setItem('payrollRoster', JSON.stringify(state.roster)); } catch (_) { /* ignore */ } updateWorkerOptions(); updateSettingsWorkerDropdown(); renderRosterList(); } catch (_err) { toast('Could not update the roster.', 'error'); }
+  try { await setDoc(doc(db, 'worker_roster', cat), { category: cat, workers: state.roster[cat] || [] }); updateWorkerOptions(); updateSettingsWorkerDropdown(); renderRosterList(); } catch (_err) { toast('Could not update the roster.', 'error'); }
 }
 if (state.isOwner) {
   $('addWorkerForm')?.addEventListener('submit', async (e) => {
@@ -1730,20 +1666,25 @@ async function removeWorkerFromRoster(cat, name) {
   const preType = params.get('type');
   if (preType && getAvailableCategories().includes(preType)) { workerTypeSelect.value = preType; workerTypeSelect.disabled = true; workerTypeSelect.dataset.locked = 'true'; }
   updateWorkerOptions(); updateSettingsWorkerDropdown(); renderDynamicInputs(); populateLombokWorkerDropdown(); renderLombokDynamicInputs();
-  try { const cached = JSON.parse(localStorage.getItem('payrollRoster')); if (cached && typeof cached === 'object') { state.roster = { ...structuredClone(DEFAULT_ROSTER), ...cached }; updateWorkerOptions(); updateSettingsWorkerDropdown(); } } catch (_) { /* ignore */ }
-  
+
   workerSelect.addEventListener('change', () => { 
     $('kasbonKantorInput').value = '0'; 
     renderDynamicInputs(); 
   });
-  
+
   workerTypeSelect.addEventListener('change', () => { 
     updateWorkerOptions(); 
     renderDynamicInputs(); 
   });
-  
+
   if (state.isOwner) {
+    $('lombokForm')?.addEventListener('input', (e) => {
+      if (e.target && e.target.id !== 'lombokWorker' && e.target.id !== 'lombokRecordMonth') {
+        lombokFormDirty = true;
+      }
+    });
     $('lombokWorker')?.addEventListener('change', () => { 
+      lombokFormDirty = false;
       renderLombokDynamicInputs(); 
       const cfg = state.wages[$('lombokWorker').value] || {}; 
       $('lombokUangMakanInput').value = formatMoney(cfg.uangMakan || 0);
