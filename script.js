@@ -943,6 +943,16 @@ function setBulkPayslipButtonState({ working = false, current = 0, total = 0 } =
   button.title = count ? `Download ${count} displayed payslip${count === 1 ? '' : 's'} as a ZIP file` : 'No payslips match the current filters';
 }
 
+function setExportExcelButtonState({ working = false } = {}) {
+  const button = $('exportExcelBtn');
+  const label = $('exportExcelText');
+  if (!button || !label) return;
+  const count = getDisplayedPayrollRecords().length;
+  button.disabled = working || count === 0;
+  label.textContent = working ? 'Exporting Excel...' : 'Export to Excel (.xlsx)';
+  button.title = count ? `Export ${count} displayed record${count === 1 ? '' : 's'} to Excel` : 'No records match the current filters';
+}
+
 function filenameSafe(value, fallback = 'Payslip') {
   const cleaned = String(value ?? '').trim().replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/\s+/g, '_').replace(/^\.+|\.+$/g, '');
   return cleaned || fallback;
@@ -1033,6 +1043,184 @@ async function downloadAllPayslips() {
 }
 
 $('downloadAllPayslipsBtn')?.addEventListener('click', downloadAllPayslips);
+
+function formatExcelSheetColumns(ws, headers, rows, currencyColIndices = []) {
+  const colWidths = headers.map((header, colIdx) => {
+    let maxLen = String(header).length;
+    for (const row of rows) {
+      const cellVal = row[colIdx];
+      const strLen = cellVal === null || cellVal === undefined ? 0 : String(cellVal).length;
+      if (strLen > maxLen) maxLen = strLen;
+    }
+    return { wch: Math.min(Math.max(maxLen + 3, 10), 42) };
+  });
+  ws['!cols'] = colWidths;
+  if (currencyColIndices.length && ws['!ref'] && window.XLSX?.utils?.decode_range) {
+    const range = window.XLSX.utils.decode_range(ws['!ref']);
+    for (let r = 1; r <= range.e.r; r += 1) {
+      for (const c of currencyColIndices) {
+        const addr = window.XLSX.utils.encode_cell({ r, c });
+        const cell = ws[addr];
+        if (cell && typeof cell.v === 'number') cell.z = '#,##0';
+      }
+    }
+  }
+}
+
+function exportPayrollToExcel() {
+  const records = getDisplayedPayrollRecords();
+  if (!records.length) { toast('No records match the current filters.', 'error'); setExportExcelButtonState(); return; }
+  if (typeof window.XLSX?.utils?.book_new !== 'function') { toast('Excel library failed to load. Check your connection and try again.', 'error', 6000); return; }
+
+  setExportExcelButtonState({ working: true });
+  try {
+    const entries = records.map((record, index) => ({ record, values: getPayrollTableValues(record), index }));
+    const sorted = entries.slice().sort(comparePayrollTableEntries);
+    let ordered = sorted;
+    if (!payrollSort.key) {
+      const monthGroups = new Map();
+      sorted.forEach((entry) => {
+        const label = monthLabel(entry.record.recordMonth);
+        if (!monthGroups.has(label)) monthGroups.set(label, []);
+        monthGroups.get(label).push(entry);
+      });
+      ordered = [...monthGroups.values()].flat();
+    }
+
+    const summaryHeaders = [
+      'No', 'Employee', 'Category', 'Lombok', 'Period',
+      'Base Salary', 'Meal Allowance', 'Insentif', 'Bonus Kerajinan', 'Kerajinan Eligible',
+      'Dynamic Bonuses', 'Total Earnings', 'Loan Deduction (Potongan Kasbon)',
+      'Kasbon Kantor', 'Remaining Loan (Sisa Kasbon)', 'Total Net Wage (THP)',
+      'Submitted By', 'Submitted At'
+    ];
+
+    const totals = {
+      baseSalary: 0, meal: 0, insentif: 0, bonusKerajinan: 0,
+      dynamicBonuses: 0, totalEarnings: 0, potonganKasbon: 0,
+      kasbonKantor: 0, sisaKasbon: 0, totalWage: 0
+    };
+
+    const categoryMap = new Map();
+    const breakdownRows = [];
+
+    const summaryRows = ordered.map(({ record, values }, idx) => {
+      const b = values.breakdown || {};
+      const bonusKerajinan = b.bonusKerajinan || 0;
+      const dynamicBonuses = Array.isArray(b.ruleItems) ? b.ruleItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0) : 0;
+      const totalEarnings = Number(b.totalEarnings) || (values.baseSalary + values.meal + values.insentif + bonusKerajinan + dynamicBonuses);
+
+      totals.baseSalary += values.baseSalary || 0;
+      totals.meal += values.meal || 0;
+      totals.insentif += values.insentif || 0;
+      totals.bonusKerajinan += bonusKerajinan;
+      totals.dynamicBonuses += dynamicBonuses;
+      totals.totalEarnings += totalEarnings;
+      totals.potonganKasbon += values.potonganKasbon || 0;
+      totals.kasbonKantor += values.kasbonKantor || 0;
+      totals.sisaKasbon += values.sisaKasbon || 0;
+      totals.totalWage += values.totalWage || 0;
+
+      const catName = values.workerType || 'Uncategorized';
+      if (!categoryMap.has(catName)) {
+        categoryMap.set(catName, { count: 0, baseSalary: 0, meal: 0, insentif: 0, bonusKerajinan: 0, dynamicBonuses: 0, deductions: 0, totalWage: 0 });
+      }
+      const catAgg = categoryMap.get(catName);
+      catAgg.count += 1;
+      catAgg.baseSalary += values.baseSalary || 0;
+      catAgg.meal += values.meal || 0;
+      catAgg.insentif += values.insentif || 0;
+      catAgg.bonusKerajinan += bonusKerajinan;
+      catAgg.dynamicBonuses += dynamicBonuses;
+      catAgg.deductions += (values.potonganKasbon || 0) + (values.kasbonKantor || 0);
+      catAgg.totalWage += values.totalWage || 0;
+
+      if (Array.isArray(b.ruleItems)) {
+        b.ruleItems.forEach((item) => {
+          breakdownRows.push([
+            values.workerName || '',
+            catName,
+            values.recordMonth || '',
+            item.label || '',
+            item.type || '',
+            Number(item.metricValue) || 0,
+            Number(item.rate) || 0,
+            Number(item.amount) || 0
+          ]);
+        });
+      }
+
+      return [
+        idx + 1,
+        values.workerName || '',
+        catName,
+        values.isLombok ? 'Yes' : 'No',
+        values.recordMonth || '',
+        values.baseSalary || 0,
+        values.meal || 0,
+        values.insentif || 0,
+        bonusKerajinan,
+        values.kerajinanEligible ? 'Yes' : 'No',
+        dynamicBonuses,
+        totalEarnings,
+        values.potonganKasbon || 0,
+        values.kasbonKantor || 0,
+        values.sisaKasbon || 0,
+        values.totalWage || 0,
+        values.submittedBy || '',
+        values.formattedDateTime || ''
+      ];
+    });
+
+    summaryRows.push([
+      '', 'GRAND TOTAL', '', '', `${ordered.length} record(s)`,
+      totals.baseSalary, totals.meal, totals.insentif, totals.bonusKerajinan, '',
+      totals.dynamicBonuses, totals.totalEarnings, totals.potonganKasbon,
+      totals.kasbonKantor, totals.sisaKasbon, totals.totalWage, '', ''
+    ]);
+
+    const wb = window.XLSX.utils.book_new();
+    const summaryWs = window.XLSX.utils.aoa_to_sheet([summaryHeaders, ...summaryRows]);
+    formatExcelSheetColumns(summaryWs, summaryHeaders, summaryRows, [5, 6, 7, 8, 10, 11, 12, 13, 14, 15]);
+    window.XLSX.utils.book_append_sheet(wb, summaryWs, 'Payroll Summary');
+
+    const catHeaders = [
+      'Category', 'Records', 'Base Salary', 'Meal Allowance', 'Insentif',
+      'Bonus Kerajinan', 'Dynamic Bonuses', 'Total Deductions', 'Total Net Wage (THP)'
+    ];
+    const catRows = [...categoryMap.entries()]
+      .sort((a, b) => b[1].totalWage - a[1].totalWage)
+      .map(([catName, agg]) => [
+        catName, agg.count, agg.baseSalary, agg.meal, agg.insentif,
+        agg.bonusKerajinan, agg.dynamicBonuses, agg.deductions, agg.totalWage
+      ]);
+    catRows.push([
+      'GRAND TOTAL', ordered.length, totals.baseSalary, totals.meal, totals.insentif,
+      totals.bonusKerajinan, totals.dynamicBonuses, totals.potonganKasbon + totals.kasbonKantor, totals.totalWage
+    ]);
+    const catWs = window.XLSX.utils.aoa_to_sheet([catHeaders, ...catRows]);
+    formatExcelSheetColumns(catWs, catHeaders, catRows, [2, 3, 4, 5, 6, 7, 8]);
+    window.XLSX.utils.book_append_sheet(wb, catWs, 'Category Summary');
+
+    if (breakdownRows.length > 0) {
+      const breakdownHeaders = ['Employee', 'Category', 'Period', 'Rule / Bonus', 'Type', 'Input Value', 'Rate', 'Calculated Amount'];
+      const breakdownWs = window.XLSX.utils.aoa_to_sheet([breakdownHeaders, ...breakdownRows]);
+      formatExcelSheetColumns(breakdownWs, breakdownHeaders, breakdownRows, [6, 7]);
+      window.XLSX.utils.book_append_sheet(wb, breakdownWs, 'Performance Breakdown');
+    }
+
+    const fileName = `Payroll_Export_${zipPeriodLabel(records)}.xlsx`;
+    window.XLSX.writeFile(wb, fileName);
+    toast(`Exported ${ordered.length} record${ordered.length === 1 ? '' : 's'} to ${fileName}.`, 'success');
+  } catch (error) {
+    console.error('Excel export failed:', error);
+    toast(error?.message || 'Could not export to Excel.', 'error');
+  } finally {
+    setExportExcelButtonState();
+  }
+}
+
+$('exportExcelBtn')?.addEventListener('click', exportPayrollToExcel);
 
 function parseYm(ym) {
   if (!ym) return null;
@@ -1523,6 +1711,7 @@ function renderPayrollTable() {
     checkPayrollParity();
   }
   setBulkPayslipButtonState();
+  setExportExcelButtonState();
 }
 
 if (state.isOwner) {
