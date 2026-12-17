@@ -6,6 +6,14 @@
   <meta name="color-scheme" content="dark light" />
   <title>Team Management</title>
 
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin />
+  <link rel="modulepreload" href="./firebase-init.js" />
+  <link rel="modulepreload" href="./sidebar.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js" />
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js" />
+
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -122,7 +130,26 @@
       element.classList.remove('hidden', 'border-danger/40', 'text-danger', 'border-success/40', 'text-success');
       element.classList.add(isError ? 'border-danger/40' : 'border-success/40', isError ? 'text-danger' : 'text-success');
     };
-    let categories = [];
+
+    const CATEGORIES_CACHE_KEY = 'payrollCategoriesCache';
+    const readCachedCategories = () => {
+      try {
+        const raw = sessionStorage.getItem(CATEGORIES_CACHE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.filter((c) => typeof c === 'string' && c.length > 0) : [];
+      } catch (_) {
+        return [];
+      }
+    };
+    const writeCachedCategories = (list) => {
+      try {
+        sessionStorage.setItem(CATEGORIES_CACHE_KEY, JSON.stringify(list));
+      } catch (_) { /* ignore storage errors */ }
+    };
+
+    let categories = readCachedCategories();
+    let cachedRoles = [];
+
     async function loadCategories() {
       const snap = await getDocs(collection(db, 'worker_roster'));
       const cats = [];
@@ -132,6 +159,7 @@
         if (cat) cats.push(cat);
       });
       categories = [...new Set(cats)].sort((a, b) => a.localeCompare(b));
+      writeCachedCategories(categories);
     }
 
     const makeCategoryChecklist = (container, selected = []) => {
@@ -144,6 +172,7 @@
         container.appendChild(empty);
         return;
       }
+      const frag = document.createDocumentFragment();
       merged.forEach((category) => {
         const label = document.createElement('label');
         label.className = 'flex items-center gap-2 text-sm text-fg-soft';
@@ -155,9 +184,18 @@
         const text = document.createElement('span');
         text.textContent = category;
         label.append(checkbox, text);
-        container.appendChild(label);
+        frag.appendChild(label);
       });
+      container.appendChild(frag);
     };
+
+    const setLoadingText = (container, text) => {
+      const loading = document.createElement('p');
+      loading.className = 'p-3 text-xs text-muted';
+      loading.textContent = text;
+      container.replaceChildren(loading);
+    };
+
     const errorMessage = (error) => {
       switch (error?.code) {
         case 'auth/email-already-in-use': return 'That email address is already in use.';
@@ -184,18 +222,18 @@
     document.body.classList.remove('hidden');
     $('exitSessionBtn').addEventListener('click', () => { logout(); });
     initializeSidebar({ role, displayName: displayName || user.email || 'Owner', currentSection: 'team' });
-    try {
-      await loadCategories();
-    } catch (error) {
-      message(`Could not load categories: ${errorMessage(error)}`, true);
-    }
-    makeCategoryChecklist($('newCategoryList'));
 
-    async function loadRoles() {
+    if (categories.length > 0) {
+      makeCategoryChecklist($('newCategoryList'));
+    } else {
+      setLoadingText($('newCategoryList'), 'Loading categories…');
+    }
+    setLoadingText($('rolesList'), 'Loading team access…');
+
+    function renderRoles(roles = cachedRoles) {
       const list = $('rolesList');
       list.replaceChildren();
-      const snapshot = await getDocs(collection(db, 'roles'));
-      if (snapshot.empty) {
+      if (!roles.length) {
         const empty = document.createElement('p');
         empty.className = 'p-3 text-sm text-muted';
         empty.textContent = 'No role documents were found.';
@@ -203,9 +241,10 @@
         return;
       }
 
-      snapshot.forEach((roleDoc) => {
-        const data = roleDoc.data();
-        const isSelf = roleDoc.id === user.uid;
+      const frag = document.createDocumentFragment();
+      roles.forEach((roleEntry) => {
+        const { id, data } = roleEntry;
+        const isSelf = id === user.uid;
         const isAdmin = data.role === 'admin';
         const row = document.createElement('article');
         row.className = 'grid grid-cols-1 gap-4 py-5 md:grid-cols-[1.2fr_0.7fr_1.5fr_auto] md:items-start';
@@ -227,19 +266,19 @@
         const roleText = document.createElement('p');
         roleText.className = 'text-sm font-semibold text-fg-soft';
         roleText.textContent = roleLabel(data.role) || 'Unknown role';
-        const categories = document.createElement('p');
-        categories.className = 'text-sm text-fg-soft';
-        categories.textContent = categoryLabel(data.allowedCategories);
+        const categoryText = document.createElement('p');
+        categoryText.className = 'text-sm text-fg-soft';
+        categoryText.textContent = categoryLabel(data.allowedCategories);
         const actions = document.createElement('div');
         actions.className = 'flex flex-wrap gap-2';
-        row.append(display, roleText, categories, actions);
+        row.append(display, roleText, categoryText, actions);
 
         if (!isSelf && isAdmin) {
           const editButton = document.createElement('button');
           editButton.type = 'button';
           editButton.className = 'btn btn-ghost !px-3 !py-2 text-[10px]';
           editButton.textContent = 'Edit';
-          editButton.addEventListener('click', () => showEditForm(row, roleDoc.id, data));
+          editButton.addEventListener('click', () => showEditForm(row, id, data));
           const resetButton = document.createElement('button');
           resetButton.type = 'button';
           resetButton.className = 'btn btn-ghost !px-3 !py-2 text-[10px]';
@@ -259,17 +298,25 @@
           removeButton.addEventListener('click', async () => {
             if (!window.confirm(`Remove access for ${roleLabel(data.displayName) || roleLabel(data.email)}? Their Firebase login account will remain.`)) return;
             try {
-              await deleteDoc(doc(db, 'roles', roleDoc.id));
+              await deleteDoc(doc(db, 'roles', id));
+              cachedRoles = cachedRoles.filter((entry) => entry.id !== id);
+              renderRoles(cachedRoles);
               message('Role access removed. The Firebase login account still exists and can be deleted in the console.');
-              await loadRoles();
             } catch (error) {
               message(errorMessage(error), true);
             }
           });
           actions.append(editButton, resetButton, removeButton);
         }
-        list.appendChild(row);
+        frag.appendChild(row);
       });
+      list.appendChild(frag);
+    }
+
+    async function loadRoles() {
+      const snapshot = await getDocs(collection(db, 'roles'));
+      cachedRoles = snapshot.docs.map((roleDoc) => ({ id: roleDoc.id, data: roleDoc.data() }));
+      renderRoles(cachedRoles);
     }
 
     function showEditForm(row, uid, data) {
@@ -300,31 +347,41 @@
       cancel.type = 'button';
       cancel.className = 'btn btn-ghost !px-4 !py-2 text-[10px]';
       cancel.textContent = 'Cancel';
-      cancel.addEventListener('click', () => loadRoles().catch((error) => message(errorMessage(error), true)));
+      cancel.addEventListener('click', () => renderRoles(cachedRoles));
       buttons.append(save, cancel);
       form.append(nameLabel, checklist, buttons);
       row.appendChild(form);
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
         const displayName = nameInput.value.trim();
-        const categories = selectedCategories(checklist);
+        const nextCategories = selectedCategories(checklist);
         if (!displayName) {
           message('Enter a display name.', true);
           return;
         }
-        if (categories.length === 0) {
+        if (nextCategories.length === 0) {
           message('Select at least one allowed category.', true);
           return;
         }
+        save.disabled = true;
+        cancel.disabled = true;
         try {
           await updateDoc(doc(db, 'roles', uid), {
             displayName,
-            allowedCategories: categories
+            allowedCategories: nextCategories
           });
+          cachedRoles = cachedRoles.map((entry) => (
+            entry.id === uid
+              ? { ...entry, data: { ...entry.data, displayName, allowedCategories: nextCategories } }
+              : entry
+          ));
+          renderRoles(cachedRoles);
           message('Admin details updated.');
-          await loadRoles();
         } catch (error) {
           message(errorMessage(error), true);
+        } finally {
+          save.disabled = false;
+          cancel.disabled = false;
         }
       });
     }
@@ -395,10 +452,17 @@
       }
     });
 
-    try {
-      await loadRoles();
-    } catch (error) {
-      message(`Could not load team roles: ${errorMessage(error)}`, true);
+    const [categoriesResult, rolesResult] = await Promise.allSettled([loadCategories(), loadRoles()]);
+    if (categoriesResult.status === 'fulfilled') {
+      const checkedBefore = selectedCategories($('newCategoryList'));
+      makeCategoryChecklist($('newCategoryList'), checkedBefore);
+    } else if (categories.length === 0) {
+      $('newCategoryList').replaceChildren();
+      message(`Could not load categories: ${errorMessage(categoriesResult.reason)}`, true);
+    }
+    if (rolesResult.status === 'rejected') {
+      $('rolesList').replaceChildren();
+      message(`Could not load team roles: ${errorMessage(rolesResult.reason)}`, true);
     }
   </script>
 </body>

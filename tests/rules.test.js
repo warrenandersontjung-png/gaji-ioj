@@ -162,6 +162,7 @@ test('admin cannot read or write default_wages, payroll_records, or write worker
     category: ALLOWED_CAT,
     workers: ['Tri Maharani', 'New Worker']
   }));
+  await assertFails(deleteDoc(doc(db, 'worker_roster', ALLOWED_CAT)));
 });
 
 test('admin can read worker_roster in allowedCategories and is denied outside allowedCategories', async () => {
@@ -319,7 +320,7 @@ test('owner payroll_records create/update/delete and worker_roster delete rules'
     doc(db, 'payroll_records', 'Mei Dhea__2026-10'),
     validRecordPayload({ workerName: 'Mei Dhea', recordMonth: '2026-13' })
   ));
-  await assertFails(deleteDoc(doc(db, 'worker_roster', ALLOWED_CAT)));
+  await assertSucceeds(deleteDoc(doc(db, 'worker_roster', ALLOWED_CAT)));
 });
 
 test('owner roles management rules (Phase 11)', async () => {

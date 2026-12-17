@@ -19,7 +19,7 @@ rules_version = '2';
 //       delete: owner for other UIDs whose existing role == 'admin'
 //   - worker_roster/{categoryName}:
 //       read:   owner, or admin if categoryName in allowedCategories
-//       write:  owner create/update only (delete denied)
+//       write:  owner create/update/delete
 //   - default_wages/{wageId}:
 //       read:   owner only
 //       write:  owner only

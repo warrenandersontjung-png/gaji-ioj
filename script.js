@@ -141,7 +141,7 @@ fillCategorySelect($('workerType'), { categories: getAvailableCategories() });
     $('gajiPokokSettingsSection')?.remove();
     $('lombokFormSection')?.remove();
     $('pendingInputsSection')?.remove();
-    $('workerRosterModal')?.remove();
+    $('workerRosterSection')?.remove();
     $('adminInputsSection')?.classList.remove('hidden');
     if (state.allowedCategories.length === 0) {
       $('payrollForm')?.classList.add('hidden');
@@ -514,6 +514,11 @@ function applyRosterDocs(docsMap) {
     if (Array.isArray(d?.workers)) roster[cat] = d.workers;
   });
   state.roster = roster;
+  if (state.isOwner) {
+    try {
+      sessionStorage.setItem('payrollCategoriesCache', JSON.stringify(Object.keys(docsMap).sort((a, b) => a.localeCompare(b))));
+    } catch (_) { /* ignore storage errors */ }
+  }
   refreshCategorySelects();
   updateWorkerOptions();
   updateSettingsWorkerDropdown();
@@ -1810,21 +1815,9 @@ on($('ownerSection'), 'click', (event) => {
 });
 
 /* ==========================================================================
-   Roster modal
+   Worker Roster, Categories & Rules Section
    ========================================================================== */
-const rosterModal = $('workerRosterModal');
 let editingWorkerRuleTarget = null;
-
-if (state.isOwner && rosterModal) {
-  $('openWorkerRosterModalBtn')?.addEventListener('click', () => {
-    rosterModal.classList.remove('hidden'); rosterModal.classList.add('flex');
-    renderRosterList(); renderCategoryRulesList();
-  });
-  function closeRosterModal() { rosterModal.classList.add('hidden'); rosterModal.classList.remove('flex'); }
-  $('closeWorkerRosterModalBtn')?.addEventListener('click', closeRosterModal);
-  rosterModal.addEventListener('click', (e) => { if (e.target === rosterModal) closeRosterModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !rosterModal.classList.contains('hidden')) closeRosterModal(); });
-}
 
 function formatRuleSummary(rule) {
   if (rule.type === 'per_unit') return `${rupiah(rule.rate)} / unit`;
@@ -1861,11 +1854,19 @@ function renderCategoryRulesList() {
     info.append(title, sub);
     const del = document.createElement('button');
     del.type = 'button';
-    del.className = 'shrink-0 rounded px-2 py-1 text-[10px] font-bold uppercase text-danger hover:bg-danger/15';
+    del.className = 'shrink-0 rounded px-2 py-1 text-[10px] font-bold uppercase text-danger hover:bg-danger/15 disabled:opacity-50';
     del.textContent = 'Remove';
     del.addEventListener('click', async () => {
-      const nextRules = rules.filter((r) => r.id !== rule.id);
-      await saveRosterDoc(cat, { rules: nextRules });
+      del.disabled = true;
+      try {
+        const result = await saveRosterDoc(cat, (existing) => {
+          const cur = Array.isArray(existing.rules) ? existing.rules.map(normalizeRule) : [];
+          return { rules: cur.filter((r) => r.id !== rule.id) };
+        });
+        if (result.ok) toast(`Removed rule "${rule.label}" from ${cat}.`, 'success');
+      } finally {
+        del.disabled = false;
+      }
     });
     row.append(info, del);
     frag.appendChild(row);
@@ -1916,13 +1917,29 @@ function renderWorkerRulesList() {
     info.append(title, sub);
     const del = document.createElement('button');
     del.type = 'button';
-    del.className = 'shrink-0 rounded px-2 py-1 text-[10px] font-bold uppercase text-danger hover:bg-danger/15';
+    del.className = 'shrink-0 rounded px-2 py-1 text-[10px] font-bold uppercase text-danger hover:bg-danger/15 disabled:opacity-50';
     del.textContent = 'Remove';
     del.addEventListener('click', async () => {
-      const nextPersonRules = personRules.filter((r) => r.id !== rule.id);
-      const nextWorkerRules = { ...(docData.workerRules || {}), [name]: { ...(docData.workerRules?.[name] || {}), rules: nextPersonRules } };
-      await saveRosterDoc(cat, { workerRules: nextWorkerRules });
-      renderWorkerRulesList();
+      del.disabled = true;
+      try {
+        const result = await saveRosterDoc(cat, (existing) => {
+          const prevWorkerRules = existing.workerRules || {};
+          const prevOverride = prevWorkerRules[name] || {};
+          const cur = Array.isArray(prevOverride.rules) ? prevOverride.rules.map(normalizeRule) : [];
+          return {
+            workerRules: {
+              ...prevWorkerRules,
+              [name]: { ...prevOverride, rules: cur.filter((r) => r.id !== rule.id) }
+            }
+          };
+        });
+        if (result.ok) {
+          toast(`Removed rule "${rule.label}" for ${name}.`, 'success');
+          renderWorkerRulesList();
+        }
+      } finally {
+        del.disabled = false;
+      }
     });
     row.append(info, del);
     frag.appendChild(row);
@@ -2008,19 +2025,61 @@ $('rosterListContainer')?.addEventListener('click', (e) => {
   if (btn) removeWorkerFromRoster(btn.dataset.cat, btn.dataset.name);
 });
 
-async function saveRosterDoc(cat, patch) {
-  const existing = state.rosterDocs[cat] || { category: cat, workers: state.roster[cat] || [], rules: [], workerRules: {} };
-  const payload = {
-    category: cat,
-    workers: patch.workers !== undefined ? patch.workers : (existing.workers || []),
-    rules: patch.rules !== undefined ? patch.rules : (existing.rules || []),
-    workerRules: patch.workerRules !== undefined ? patch.workerRules : (existing.workerRules || {}),
-    updatedAt: serverTimestamp()
-  };
+async function saveRosterDoc(cat, updater, { mode = 'update' } = {}) {
+  const docRef = doc(db, 'worker_roster', cat);
   try {
-    await setDoc(doc(db, 'worker_roster', cat), payload);
-  } catch (_err) {
-    toast('Could not update Firebase category/roster.', 'error');
+    const saved = await runTransaction(db, async (transaction) => {
+      const snap = await transaction.get(docRef);
+      const exists = snap.exists();
+      if (mode === 'create' && exists) {
+        const err = new Error(`Category "${cat}" already exists.`);
+        err.code = 'category-exists';
+        throw err;
+      }
+      if (mode === 'update' && !exists) {
+        const err = new Error(`Category "${cat}" no longer exists. Refresh the page and try again.`);
+        err.code = 'category-not-found';
+        throw err;
+      }
+      const existing = exists
+        ? snap.data()
+        : { category: cat, workers: [], rules: [], workerRules: {} };
+      const patch = typeof updater === 'function' ? updater(existing) : updater;
+      if (patch === null || patch === undefined) return null;
+      const payload = {
+        category: cat,
+        workers: Array.isArray(patch.workers) ? patch.workers : (Array.isArray(existing.workers) ? existing.workers : []),
+        rules: Array.isArray(patch.rules) ? patch.rules : (Array.isArray(existing.rules) ? existing.rules : []),
+        workerRules: patch.workerRules !== undefined ? patch.workerRules : (existing.workerRules || {}),
+        updatedAt: serverTimestamp()
+      };
+      transaction.set(docRef, payload);
+      return payload;
+    });
+    if (saved === null) return { ok: false, code: 'no-op', error: 'No changes were saved.' };
+    return { ok: true, data: saved };
+  } catch (err) {
+    console.error(`saveRosterDoc(${cat}) error:`, err);
+    const code = err?.code || 'unknown';
+    let error;
+    if (
+      code === 'category-exists' ||
+      code === 'category-not-found' ||
+      code === 'worker-exists' ||
+      code === 'worker-not-found'
+    ) {
+      error = err.message;
+    } else if (code === 'permission-denied') {
+      error = 'Permission denied. Only the owner can modify categories and rosters.';
+    } else if (code === 'aborted' || code === 'failed-precondition') {
+      error = 'Another session updated this category at the same time. Please try again.';
+    } else if (code === 'unavailable') {
+      error = 'Network unavailable. Check your connection and try again.';
+    } else {
+      error = err?.message || 'Could not update Firebase category/roster.';
+    }
+    toast(error, 'error', 5000);
+    return { ok: false, code, error };
   }
 }
 
@@ -2030,9 +2089,16 @@ if (state.isOwner) {
     const cat = $('newCategoryNameInput').value.trim();
     if (!cat) return;
     if (state.rosterDocs[cat]) { toast(`Category "${cat}" already exists.`, 'error'); return; }
-    await saveRosterDoc(cat, { workers: [], rules: [], workerRules: {} });
-    $('newCategoryNameInput').value = '';
-    toast(`Category "${cat}" created.`, 'success');
+    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const result = await saveRosterDoc(cat, { workers: [], rules: [], workerRules: {} }, { mode: 'create' });
+      if (!result.ok) return;
+      $('newCategoryNameInput').value = '';
+      toast(`Category "${cat}" created.`, 'success');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 
   $('deleteCategoryBtn')?.addEventListener('click', async () => {
@@ -2040,12 +2106,26 @@ if (state.isOwner) {
     if (!cat) return;
     const count = (state.roster[cat] || []).length;
     if (!confirm(`Delete category "${cat}"${count ? ` (${count} worker(s) in it)` : ''}? Existing historical payroll records are kept.`)) return;
+    const btn = $('deleteCategoryBtn');
+    if (btn) btn.disabled = true;
     try {
       await deleteDoc(doc(db, 'worker_roster', cat));
-      if (editingWorkerRuleTarget?.cat === cat) $('workerRuleEditor')?.classList.add('hidden');
+      if (editingWorkerRuleTarget?.cat === cat) {
+        editingWorkerRuleTarget = null;
+        $('workerRuleEditor')?.classList.add('hidden');
+      }
       toast(`Category "${cat}" deleted.`, 'success');
-    } catch (_err) {
-      toast('Could not delete category.', 'error');
+    } catch (err) {
+      console.error('deleteCategoryBtn error:', err);
+      toast(
+        err?.code === 'permission-denied'
+          ? 'Permission denied. Only the owner can delete categories.'
+          : err?.message || 'Could not delete category.',
+        'error',
+        5000
+      );
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 
@@ -2057,33 +2137,57 @@ if (state.isOwner) {
     const rate = Number($('catRuleRate').value || 0);
     const combineGroup = $('catRuleCombineGroup').value.trim();
     if (!cat || !label) { toast('Select a category and enter a rule label.', 'error'); return; }
-    const existingRules = Array.isArray(state.rosterDocs[cat]?.rules) ? state.rosterDocs[cat].rules : [];
-    let id = slugifyRuleId(label);
-    if (existingRules.some((r) => r.id === id)) id = `${id}_${Date.now().toString(36).slice(-3)}`;
-    await saveRosterDoc(cat, { rules: [...existingRules, normalizeRule({ id, label, inputLabel: label, type, rate, combineGroup })] });
-    e.target.reset();
-    toast(`Rule added to ${cat}.`, 'success');
+    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const result = await saveRosterDoc(cat, (existing) => {
+        const existingRules = Array.isArray(existing.rules) ? existing.rules : [];
+        let id = slugifyRuleId(label);
+        if (existingRules.some((r) => r.id === id)) id = `${id}_${Date.now().toString(36).slice(-3)}`;
+        return { rules: [...existingRules, normalizeRule({ id, label, inputLabel: label, type, rate, combineGroup })] };
+      });
+      if (!result.ok) return;
+      e.target.reset();
+      toast(`Rule added to ${cat}.`, 'success');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 
   $('seedStarterRulesBtn')?.addEventListener('click', async () => {
     if (!confirm('Seed starter categories, workers, and rules into Firebase? Existing categories will have their missing rules/workers merged.')) return;
+    const btn = $('seedStarterRulesBtn');
+    if (btn) btn.disabled = true;
     try {
       for (const preset of STARTER_CATEGORIES_PRESET) {
-        const existing = state.rosterDocs[preset.category];
-        const mergedWorkers = [...new Set([...(existing?.workers || []), ...preset.workers])];
-        const mergedRules = existing?.rules?.length ? existing.rules : preset.rules;
-        const mergedWorkerRules = { ...preset.workerRules, ...(existing?.workerRules || {}) };
-        await setDoc(doc(db, 'worker_roster', preset.category), {
-          category: preset.category,
-          workers: mergedWorkers,
-          rules: mergedRules,
-          workerRules: mergedWorkerRules,
-          updatedAt: serverTimestamp()
+        const docRef = doc(db, 'worker_roster', preset.category);
+        await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(docRef);
+          const existing = snap.exists() ? snap.data() : null;
+          const mergedWorkers = [...new Set([...(existing?.workers || []), ...preset.workers])];
+          const mergedRules = existing?.rules?.length ? existing.rules : preset.rules;
+          const mergedWorkerRules = { ...preset.workerRules, ...(existing?.workerRules || {}) };
+          transaction.set(docRef, {
+            category: preset.category,
+            workers: mergedWorkers,
+            rules: mergedRules,
+            workerRules: mergedWorkerRules,
+            updatedAt: serverTimestamp()
+          });
         });
       }
       toast('Starter categories & rules saved to Firebase.', 'success');
-    } catch (_err) {
-      toast('Failed to seed starter categories.', 'error');
+    } catch (err) {
+      console.error('seedStarterRulesBtn error:', err);
+      toast(
+        err?.code === 'permission-denied'
+          ? 'Permission denied. Only the owner can seed starter categories.'
+          : err?.message || 'Failed to seed starter categories.',
+        'error',
+        5000
+      );
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 
@@ -2095,19 +2199,38 @@ if (state.isOwner) {
   $('saveWorkerRuleFlagsBtn')?.addEventListener('click', async () => {
     if (!editingWorkerRuleTarget) return;
     const { cat, name } = editingWorkerRuleTarget;
-    const docData = state.rosterDocs[cat] || {};
-    const prevOverride = docData.workerRules?.[name] || {};
-    const nextOverride = {
-      ...prevOverride,
-      inheritCategoryRules: $('workerRuleInherit').checked,
-      isLombok: $('workerRuleIsLombok').checked,
-      excludeBaseSalary: $('workerRuleExcludeBase').checked,
-      excludeInsentif: $('workerRuleExcludeInsentif').checked,
-      excludeKerajinan: $('workerRuleIsLombok').checked,
-      rules: prevOverride.rules || []
-    };
-    await saveRosterDoc(cat, { workerRules: { ...(docData.workerRules || {}), [name]: nextOverride } });
-    toast(`Saved person rules for ${name}.`, 'success');
+    const btn = $('saveWorkerRuleFlagsBtn');
+    const inheritCategoryRules = $('workerRuleInherit').checked;
+    const isLombok = $('workerRuleIsLombok').checked;
+    const excludeBaseSalary = $('workerRuleExcludeBase').checked;
+    const excludeInsentif = $('workerRuleExcludeInsentif').checked;
+    if (btn) btn.disabled = true;
+    try {
+      const result = await saveRosterDoc(cat, (existing) => {
+        const workers = Array.isArray(existing.workers) ? existing.workers : [];
+        if (!workers.includes(name)) {
+          const err = new Error(`Worker "${name}" is no longer in "${cat}". Refresh and try again.`);
+          err.code = 'worker-not-found';
+          throw err;
+        }
+        const prevWorkerRules = existing.workerRules || {};
+        const prevOverride = prevWorkerRules[name] || {};
+        const nextOverride = {
+          ...prevOverride,
+          inheritCategoryRules,
+          isLombok,
+          excludeBaseSalary,
+          excludeInsentif,
+          excludeKerajinan: isLombok,
+          rules: Array.isArray(prevOverride.rules) ? prevOverride.rules : []
+        };
+        return { workerRules: { ...prevWorkerRules, [name]: nextOverride } };
+      });
+      if (!result.ok) return;
+      toast(`Saved person rules for ${name}.`, 'success');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   });
 
   $('addWorkerRuleForm')?.addEventListener('submit', async (e) => {
@@ -2119,31 +2242,79 @@ if (state.isOwner) {
     const rate = Number($('workerRuleRate').value || 0);
     const combineGroup = $('workerRuleCombineGroup').value.trim();
     if (!label) { toast('Enter a rule label.', 'error'); return; }
-    const docData = state.rosterDocs[cat] || {};
-    const prevOverride = docData.workerRules?.[name] || { inheritCategoryRules: $('workerRuleInherit').checked, isLombok: $('workerRuleIsLombok').checked, excludeBaseSalary: $('workerRuleExcludeBase').checked, excludeInsentif: $('workerRuleExcludeInsentif').checked, rules: [] };
-    const existingRules = Array.isArray(prevOverride.rules) ? prevOverride.rules : [];
-    let id = slugifyRuleId(label);
-    if (existingRules.some((r) => r.id === id)) id = `${id}_${Date.now().toString(36).slice(-3)}`;
-    const nextOverride = { ...prevOverride, rules: [...existingRules, normalizeRule({ id, label, inputLabel: label, type, rate, combineGroup })] };
-    await saveRosterDoc(cat, { workerRules: { ...(docData.workerRules || {}), [name]: nextOverride } });
-    e.target.reset();
-    renderWorkerRulesList();
-    toast(`Added rule for ${name}.`, 'success');
+    const fallbackInherit = $('workerRuleInherit').checked;
+    const fallbackLombok = $('workerRuleIsLombok').checked;
+    const fallbackExcludeBase = $('workerRuleExcludeBase').checked;
+    const fallbackExcludeInsentif = $('workerRuleExcludeInsentif').checked;
+    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const result = await saveRosterDoc(cat, (existing) => {
+        const workers = Array.isArray(existing.workers) ? existing.workers : [];
+        if (!workers.includes(name)) {
+          const err = new Error(`Worker "${name}" is no longer in "${cat}". Refresh and try again.`);
+          err.code = 'worker-not-found';
+          throw err;
+        }
+        const prevWorkerRules = existing.workerRules || {};
+        const prevOverride = prevWorkerRules[name] || {
+          inheritCategoryRules: fallbackInherit,
+          isLombok: fallbackLombok,
+          excludeBaseSalary: fallbackExcludeBase,
+          excludeInsentif: fallbackExcludeInsentif,
+          rules: []
+        };
+        const existingRules = Array.isArray(prevOverride.rules) ? prevOverride.rules : [];
+        let id = slugifyRuleId(label);
+        if (existingRules.some((r) => r.id === id)) id = `${id}_${Date.now().toString(36).slice(-3)}`;
+        const nextOverride = { ...prevOverride, rules: [...existingRules, normalizeRule({ id, label, inputLabel: label, type, rate, combineGroup })] };
+        return { workerRules: { ...prevWorkerRules, [name]: nextOverride } };
+      });
+      if (!result.ok) return;
+      e.target.reset();
+      renderWorkerRulesList();
+      toast(`Added rule for ${name}.`, 'success');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 
   $('addWorkerForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault(); const cat = $('newWorkerCategory').value, name = $('newWorkerName').value.trim(); if (!cat || !name) return;
-    const workers = [...(state.roster[cat] || [])];
-    if (workers.includes(name)) { toast(`"${name}" is already in ${cat}.`, 'error'); return; }
-    workers.push(name); await saveRosterDoc(cat, { workers }); $('newWorkerName').value = ''; toast(`Added ${name} to ${cat}.`, 'success');
+    e.preventDefault();
+    const cat = $('newWorkerCategory').value;
+    const name = $('newWorkerName').value.trim();
+    if (!cat || !name) return;
+    if ((state.roster[cat] || []).includes(name)) { toast(`"${name}" is already in ${cat}.`, 'error'); return; }
+    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const result = await saveRosterDoc(cat, (existing) => {
+        const workers = Array.isArray(existing.workers) ? [...existing.workers] : [];
+        if (workers.includes(name)) {
+          const err = new Error(`"${name}" is already in ${cat}.`);
+          err.code = 'worker-exists';
+          throw err;
+        }
+        workers.push(name);
+        return { workers };
+      });
+      if (!result.ok) return;
+      $('newWorkerName').value = '';
+      toast(`Added ${name} to ${cat}.`, 'success');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
 }
 async function removeWorkerFromRoster(cat, name) {
   if (!confirm(`Remove "${name}" from the ${cat} roster?`)) return;
-  const workers = (state.roster[cat] || []).filter((w) => w !== name);
-  const nextWorkerRules = { ...(state.rosterDocs[cat]?.workerRules || {}) };
-  delete nextWorkerRules[name];
-  await saveRosterDoc(cat, { workers, workerRules: nextWorkerRules });
+  const result = await saveRosterDoc(cat, (existing) => {
+    const workers = (Array.isArray(existing.workers) ? existing.workers : []).filter((w) => w !== name);
+    const nextWorkerRules = { ...(existing.workerRules || {}) };
+    delete nextWorkerRules[name];
+    return { workers, workerRules: nextWorkerRules };
+  });
+  if (!result.ok) return;
   if (editingWorkerRuleTarget?.cat === cat && editingWorkerRuleTarget?.name === name) {
     editingWorkerRuleTarget = null;
     $('workerRuleEditor')?.classList.add('hidden');

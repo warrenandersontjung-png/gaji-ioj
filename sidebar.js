@@ -4,7 +4,7 @@ const ownerLinks = [
   { id: 'enter', label: 'Enter payroll', sectionId: 'adminFormSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-7-7h14"/></svg>' },
   { id: 'lombok', label: 'Lombok workers', sectionId: 'lombokFormSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9l8-5 8 5v10M9 19v-6h6v6"/></svg>' },
   { id: 'wages', label: 'Wage and loan settings', sectionId: 'gajiPokokSettingsSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18m6-14H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6"/></svg>' },
-  { id: 'roster', label: 'Worker roster', sectionId: 'gajiPokokSettingsSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0m3-11v6m-3-3h6"/></svg>' },
+  { id: 'roster', label: 'Worker roster', sectionId: 'workerRosterSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0m3-11v6m-3-3h6"/></svg>' },
   { id: 'team', label: 'Team', href: 'team.html#team', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0m2-10a3 3 0 0 1 0 6m1 2a5 5 0 0 1 3 4"/></svg>' }
 ];
 
@@ -170,11 +170,6 @@ export function initializeSidebar({ role, displayName, currentSection }) {
       const section = document.getElementById(id);
       if (section) section.classList.toggle('hidden', id !== selected.sectionId);
     });
-    if (selected.id === 'roster') {
-      document.getElementById('openWorkerRosterModalBtn')?.click();
-    } else if (!document.getElementById('workerRosterModal')?.classList.contains('hidden')) {
-      document.getElementById('closeWorkerRosterModalBtn')?.click();
-    }
     renderActiveLink(selected.id);
   };
 
@@ -194,6 +189,21 @@ export function initializeSidebar({ role, displayName, currentSection }) {
     }
     applyDashboardSection(activeId);
   };
+
+  if (isOwner && !isTeamPage) {
+    let teamPrefetched = false;
+    const prefetchTeamPage = () => {
+      if (teamPrefetched) return;
+      teamPrefetched = true;
+      const hint = document.createElement('link');
+      hint.rel = 'prefetch';
+      hint.href = 'team.html';
+      document.head.appendChild(hint);
+    };
+    const teamAnchor = nav.querySelector('.portal-nav-link[data-section="team"]');
+    teamAnchor?.addEventListener('pointerenter', prefetchTeamPage, { once: true });
+    teamAnchor?.addEventListener('focus', prefetchTeamPage, { once: true });
+  }
 
   nav.addEventListener('click', (event) => {
     const anchor = event.target.closest('.portal-nav-link');
