@@ -233,6 +233,7 @@
     } from "./payroll-utils.js";
 
     const { role } = await requireRole(['owner']);
+    const isBulkExport = new URLSearchParams(location.search).get('bulkExport') === '1';
     document.body.classList.remove('hidden');
 
     const $ = (id) => document.getElementById(id); const nf = new Intl.NumberFormat('en-US');
@@ -292,7 +293,7 @@
     const returnBtn  = $('returnBtn'), editBtn = $('editRecordBtn');
 
     if (returnBtn) returnBtn.href = 'payroll.html#table';
-    if (role === 'owner') editBtn.classList.remove('hidden');
+    if (role === 'owner' && editBtn) editBtn.classList.remove('hidden');
 
     function parseYm(ym) {
       if (!ym) return null;
@@ -460,7 +461,10 @@
     }
 
     if (data) renderPayslipView(data);
-    else document.querySelector('.max-w-2xl').innerHTML = `<p class="text-center text-xs text-muted">No payslip data found. <a href="index.html" class="text-brand underline">Return</a></p>`;
+    else if (!isBulkExport) {
+      const container = document.querySelector('.max-w-2xl');
+      if (container) container.innerHTML = `<p class="text-center text-xs text-muted">No payslip data found. <a href="index.html" class="text-brand underline">Return</a></p>`;
+    }
 
     const downloadBtn = $('downloadPdfBtn'), downloadText = $('downloadBtnText'), pdfStage = $('pdfStage'), pdfStatus = $('pdfStatus'), pdfTemplate = $('pdfTemplate');
     function nextFrame() { return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); }
@@ -491,7 +495,7 @@
       }
     };
     
-    downloadBtn.addEventListener('click', async () => {
+    if (!isBulkExport && downloadBtn) downloadBtn.addEventListener('click', async () => {
       if (!data) { toast('No payslip data to export.', 'error'); return; }
       if (typeof window.html2canvas !== 'function') { toast('Image library failed to load. Check your connection.', 'error', 6000); return; }
       
@@ -522,13 +526,15 @@
     });
 
     const editModal = $('editModal'), editForm = $('editForm'), kerajinanWrap = $('editKerajinanWrap');
-    function openModal() { editModal.classList.remove('hidden'); editModal.classList.add('flex'); }
-    function closeModal() { editModal.classList.add('hidden'); editModal.classList.remove('flex'); }
-    $('closeEditModalBtn').addEventListener('click', closeModal); $('cancelEditBtn').addEventListener('click', closeModal);
-    editModal.addEventListener('click', (e) => { if (e.target === editModal) closeModal(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !editModal.classList.contains('hidden')) closeModal(); });
+    function openModal() { editModal?.classList.remove('hidden'); editModal?.classList.add('flex'); }
+    function closeModal() { editModal?.classList.add('hidden'); editModal?.classList.remove('flex'); }
+    if (!isBulkExport && editModal && editForm) {
+      $('closeEditModalBtn')?.addEventListener('click', closeModal); $('cancelEditBtn')?.addEventListener('click', closeModal);
+      editModal.addEventListener('click', (e) => { if (e.target === editModal) closeModal(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !editModal.classList.contains('hidden')) closeModal(); });
+    }
 
-    editBtn.addEventListener('click', async () => {
+    if (!isBulkExport && editBtn && editModal && editForm) editBtn.addEventListener('click', async () => {
       if (!data) return; editBtn.disabled = true;
       try {
         await loadRosterDocs();
@@ -604,7 +610,7 @@
       renderEditMetrics(record.workerType || fallbackCat, record.workerName, record.metrics || {});
     }
 
-    editForm.addEventListener('submit', async (e) => {
+    if (!isBulkExport && editForm) editForm.addEventListener('submit', async (e) => {
       e.preventDefault(); if (!data?.id) { toast('Missing record identifier — cannot save.', 'error'); return; }
       const newWorkerName = $('editWorkerName').value.trim(), newWorkerCategory = $('editWorkerCategory').value, newRecordMonth = $('editRecordMonth').value;
       if (!newWorkerName || !newWorkerCategory || !newRecordMonth) { toast('Please fill in all identity fields.', 'error'); return; }
