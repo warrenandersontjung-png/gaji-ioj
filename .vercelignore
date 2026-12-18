@@ -1,0 +1,26 @@
+/*
+
+# Public pages only. Keep the local backup utility private.
+!/index.html
+!/payroll.html
+!/team.html
+!/worker-detail.html
+
+# Static assets (Tailwind is compiled locally).
+!/tailwind.css
+!/styles.css
+!/favicon.svg
+
+# Browser modules. Add new runtime imports here before deployment.
+!/audit-log.js
+!/categories.js
+!/employee-editor.js
+!/export-libraries.js
+!/firebase-init.js
+!/payroll-fields.js
+!/payroll-pages.js
+!/payroll-transactions.js
+!/payroll-utils.js
+!/script.js
+!/sidebar.js
+!/team-access.js
