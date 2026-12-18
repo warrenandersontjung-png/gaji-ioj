@@ -220,6 +220,7 @@
 
   <script type="module">
     import { collection, doc, getDocs, getDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { auditWriter, changedFields } from './audit-log.js';
     import { db, requireRole } from "./firebase-init.js";
     import {
       BONUS_KERAJINAN,
@@ -232,7 +233,8 @@
       calculateTotalWage
     } from "./payroll-utils.js";
 
-    const { role } = await requireRole(['owner']);
+    const { user, role } = await requireRole(['owner']);
+    const audit = auditWriter(db, { doc, collection, serverTimestamp }, { user, role });
     const isBulkExport = new URLSearchParams(location.search).get('bulkExport') === '1';
     document.body.classList.remove('hidden');
 
@@ -258,7 +260,9 @@
     document.addEventListener('input', (e) => { if (e.target instanceof HTMLInputElement && e.target.classList.contains('money-input')) e.target.value = formatMoney(e.target.value); });
 
     let data = null;
-    try { data = JSON.parse(sessionStorage.getItem('selectedWorker')); } catch (_err) { /* ignore */ }
+    if (!isBulkExport) {
+      try { data = JSON.parse(sessionStorage.getItem('selectedWorker')); } catch (_err) { /* ignore */ }
+    }
 
     let rosterDocs = {};
     async function loadRosterDocs() {
@@ -701,7 +705,11 @@
             ruleFlags
           };
 
-          if (targetRef.id !== oldRecordRef.id) {
+          const moving = targetRef.id !== oldRecordRef.id;
+          if (!moving && !changedFields(oldRec, updatedFields).length) return;
+          audit(transaction, moving ? 'payroll.move' : 'payroll.edit', 'payroll_records', targetRef.id, oldRec, updatedFields);
+          if (moving) {
+            audit(transaction, 'payroll.delete', 'payroll_records', oldRecordRef.id);
             transaction.set(targetRef, {
               ...updatedFields,
               submittedBy: oldRec.submittedBy || data.submittedBy || 'Owner',

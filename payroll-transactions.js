@@ -1,3 +1,4 @@
+import { auditWriter } from './audit-log.js';
 import { getEffectiveWorkerConfig, normalizeRule, resolveLoan } from './payroll-utils.js';
 
 const key = name => name.trim().replace(/\s+/g, ' ').normalize('NFC').toLowerCase();
@@ -69,7 +70,8 @@ export function trustedPayroll(roster, name, category, lombok, submitted) {
 }
 
 // SDK injection lets the emulator tests run the same transactions as the browser.
-export function payrollStore(db, sdk) {
+export function payrollStore(db, sdk, actor) {
+  const audit = auditWriter(db, sdk, actor);
   const { doc, collection, query, where, getDocsFromServer, runTransaction, serverTimestamp } = sdk;
   const ref = (path, id) => doc(db, path, id);
   const byName = async (path, name) =>
@@ -145,6 +147,9 @@ export function payrollStore(db, sdk) {
           wageKeys.some(k => r[k] === undefined && latest[k] !== nextWage[k]))) {
         throw new Error('Legacy payroll depends on these settings. Verify and complete its snapshots before editing.');
       }
+      audit(tx, 'employee.edit', 'default_wages', newName,
+        { ...wage, ...latest, workerName: name, workerType: cat },
+        { ...nextWage, ...merged });
       if (rename) markNames();
       if (move) tx.update(from, { workers: source.workers.filter(w => w !== name), workerRules, updatedAt: serverTimestamp() });
       tx.set(to, updated);
@@ -199,6 +204,7 @@ export function payrollStore(db, sdk) {
       const cfg = mergeDraft(original, draft, editValues(wageSnap.data()));
       const { kasbonLama, potonganKasbon, sisaKasbon } = resolveLoan({}, cfg);
 
+      audit(transaction, 'payroll.lombok', 'payroll_records', recordId);
       transaction.set(recordRef, {
         workerName, workerType: category, recordMonth: month,
         hasKerajinanBonus: false, isLombok: true, kasbonKantor: enteredKasbonKantor,
@@ -237,6 +243,7 @@ export function payrollStore(db, sdk) {
       const snapshot = trustedPayroll(roster.data(), workerName, workerType, false, input.metrics);
       const cfg = wage.data() || {};
       const { kasbonLama, potonganKasbon, sisaKasbon } = resolveLoan({}, cfg);
+      audit(tx, 'payroll.finalize', 'payroll_records', inputId);
       tx.set(recordRef, {
         workerName, workerType, recordMonth, hasKerajinanBonus, kasbonKantor, isLombok: false,
         kasbonLama, potonganKasbon, defaultGajiPokok: cfg.defaultGajiPokok || 0,
@@ -255,9 +262,38 @@ export function payrollStore(db, sdk) {
       if (!roster || !Array.isArray(roster.workers)) throw new Error('Cannot verify this category. Refresh the roster.');
       if (roster.workers.length) throw new Error('Move or remove the employees before deleting this category.');
       await checkRosterChange(tx, roster, null);
+      audit(tx, 'category.delete', 'worker_roster', category);
       tx.delete(categoryRef);
     });
   }
 
-  return { checkNames, checkRosterChange, deleteEmptyCategory, editEmployee, submitLombok, finalize };
+  function submitInput({ workerName, workerType, recordMonth, hasKerajinanBonus, kasbonKantor, metrics, submittedByName }) {
+    const inputId = `${workerName}__${recordMonth}`;
+    return runTransaction(db, async tx => {
+      const input = ref('payroll_inputs', inputId);
+      if ((await tx.get(input)).exists()) {
+        throw Object.assign(new Error('DUPLICATE_INPUT'), { code: 'duplicate-input' });
+      }
+      tx.set(ref('payroll_activity', workerName), { inputId, updatedAt: serverTimestamp() });
+      tx.set(input, {
+        workerName, workerType, recordMonth, hasKerajinanBonus, kasbonKantor, metrics,
+        status: 'pending', submittedByUid: actor.user.uid, submittedByName, timestamp: serverTimestamp()
+      });
+      audit(tx, 'input.create', 'payroll_inputs', inputId);
+      return inputId;
+    });
+  }
+
+  function removePending(inputId) {
+    return runTransaction(db, async tx => {
+      const input = ref('payroll_inputs', inputId);
+      if ((await tx.get(input)).data()?.status !== 'pending') {
+        throw new Error('Input is no longer pending. Refresh and try again.');
+      }
+      audit(tx, 'input.delete', 'payroll_inputs', inputId);
+      tx.delete(input);
+    });
+  }
+
+  return { audit, submitInput, removePending, checkNames, checkRosterChange, deleteEmptyCategory, editEmployee, submitLombok, finalize };
 }

@@ -72,7 +72,7 @@ function setup(extra = {}) {
   }));
   const snapshot = path => ({ id: path.split('/')[1], data: () => data.get(path), exists: () => data.has(path) });
   const sdk = {
-    doc: (_, path, id) => path + '/' + id, collection: (_, path) => ({ path }),
+    doc: (_, path, id) => path ? path + '/' + id : 'audit_logs/test', collection: (_, path) => ({ path }),
     query: (q, filter) => ({ ...q, filter }), where: (k, op, v) => row => row[k] === v,
     getDocsFromServer: async ({ path, filter }) => ({ docs: [...data.keys()]
       .filter(k => k.startsWith(path + '/') && (!filter || filter(data.get(k)))).map(snapshot) }),
@@ -88,7 +88,7 @@ function setup(extra = {}) {
       return result;
     }
   };
-  const store = payrollStore(null, sdk);
+  const store = payrollStore(null, sdk, { user: { uid: "owner", email: "owner@example.test" }, role: "owner" });
   const edit = changes => store.editEmployee({ cat: 'A', name: 'Alice', newCat: 'A', newName: 'Alice',
     original: editValues(wage), draft: editValues(wage), ...changes });
   return { data, edit, store };
@@ -161,4 +161,20 @@ test('Lombok blocks pending inputs and caps the deduction at the latest balance'
 test('category rule changes cannot change legacy fallback rules', async () => {
   const { store } = setup({ 'payroll_records/legacy': { workerType: 'A', workerName: 'Alice' } });
   await assert.rejects(store.checkRosterChange(null, roster, { ...roster, rules: [] }), /Legacy/);
+});
+
+test('audit logs only approved changed field names and actor identity, never raw values or credentials', async () => {
+  const { auditWriter } = await import('../audit-log.js');
+  const user = { uid: 'owner', email: 'owner@example.test', accessToken: 'secret', password: 'secret' };
+  const sdk = { doc: path => path, collection: (_, name) => name, serverTimestamp: () => 42 };
+  let event;
+  const tx = { set: (path, value) => { assert.equal(path, 'audit_logs'); event = value; } };
+  auditWriter(null, sdk, { user, role: 'owner' })(tx, 'role.edit', 'roles', 'admin',
+    { displayName: 'Same', allowedCategories: ['old'] },
+    { displayName: 'Same', allowedCategories: ['new'], password: 'secret', refreshToken: 'secret' });
+  assert.deepEqual(event, {
+    actorUid: 'owner', actorEmail: 'owner@example.test', actorRole: 'owner',
+    action: 'role.edit', entityType: 'roles', entityId: 'admin',
+    changedFields: ['allowedCategories'], timestamp: 42
+  });
 });

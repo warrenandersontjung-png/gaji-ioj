@@ -6,7 +6,7 @@ import { loadExportLibrary } from './export-libraries.js';
    ========================================================================== */
 
 import {
-  collection, doc, deleteDoc, runTransaction,
+  collection, doc, runTransaction,
   query, where, getDocs, orderBy, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import * as firestore from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
@@ -26,7 +26,6 @@ import {
   calculateTotalWage
 } from "./payroll-utils.js";
 
-const store = payrollStore(db, firestore);
 const $  = (id) => document.getElementById(id);
 const on = (el, evt, fn, opts) => el && el.addEventListener(evt, fn, opts);
 const state = { user: null, uid: null, role: null, isOwner: false, allowedCategories: [], rosterDocs: {}, roster: {}, wages: {}, records: [], inputs: [], pendingInputs: [] };
@@ -129,6 +128,7 @@ function refreshCategorySelects() {
 
 const params = new URLSearchParams(window.location.search);
 const { user, role, displayName, allowedCategories } = await requireRole(['owner', 'admin']);
+const store = payrollStore(db, firestore, { user, role });
 state.user = displayName;
 state.uid = user.uid;
 state.role = role;
@@ -313,6 +313,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
         const potongan = kasbonLama > 0 && setting > 0 ? Math.min(setting, kasbonLama) : 0;
         const sisaKasbon = Math.max(0, kasbonLama - potongan);
 
+        store.audit(transaction, 'payroll.create', 'payroll_records', recordRef.id);
         transaction.set(recordRef, {
           workerName, workerType: category, recordMonth: month,
           hasKerajinanBonus, isLombok: false, kasbonKantor, potonganKasbon: potongan, kasbonLama,
@@ -327,28 +328,9 @@ $('payrollForm').addEventListener('submit', async (e) => {
 
       toast(`Record for ${workerName} submitted successfully.`, 'success');
     } else {
-      const inputId = `${workerName}__${month}`;
-      await runTransaction(db, async (transaction) => {
-        const inputRef = doc(db, 'payroll_inputs', inputId);
-        const inputSnap = await transaction.get(inputRef);
-        if (inputSnap.exists()) {
-          const dupErr = new Error('DUPLICATE_INPUT');
-          dupErr.code = 'duplicate-input';
-          throw dupErr;
-        }
-        transaction.set(doc(db, 'payroll_activity', workerName), { inputId, updatedAt: serverTimestamp() });
-        transaction.set(inputRef, {
-          workerName,
-          workerType: category,
-          recordMonth: month,
-          hasKerajinanBonus,
-          kasbonKantor,
-          metrics,
-          status: 'pending',
-          submittedByUid: state.uid,
-          submittedByName: state.user || 'Admin',
-          timestamp: serverTimestamp()
-        });
+      await store.submitInput({
+        workerName, workerType: category, recordMonth: month, hasKerajinanBonus,
+        kasbonKantor, metrics, submittedByName: state.user || 'Admin'
       });
 
       toast(`Input for ${workerName} submitted for review.`, 'success');
@@ -643,7 +625,7 @@ async function rejectPendingInput(inputId, workerName, recordMonth, btn) {
   if (!confirm(`Reject and delete pending input for "${workerName}" (${monthShort(recordMonth)})?`)) return;
   if (btn) btn.disabled = true;
   try {
-    await deleteDoc(doc(db, 'payroll_inputs', inputId));
+    await store.removePending(inputId);
     pendingInputAttention.delete(inputId);
     renderPendingInputAttention();
     toast(`Rejected pending input for ${workerName}.`, 'success');
@@ -725,7 +707,7 @@ function renderAdminInputs() {
 async function deleteAdminInput(inputId, workerName, recordMonth) {
   if (!confirm(`Delete pending input for "${workerName}" (${monthShort(recordMonth)})?`)) return;
   try {
-    await deleteDoc(doc(db, 'payroll_inputs', inputId));
+    await store.removePending(inputId);
     toast(`Pending input for ${workerName} deleted.`, 'success');
   } catch (err) {
     console.error('deleteAdminInput error:', err);
@@ -1629,6 +1611,7 @@ async function deletePayrollRecord(recordId, workerName, periodFormatted) {
       if (!recordSnap.exists()) return;
       const rec = recordSnap.data();
 
+      store.audit(transaction, 'payroll.delete', 'payroll_records', recordId);
       transaction.delete(recordRef);
       if (inputSnap.exists()) transaction.delete(inputRef);
 
@@ -1848,6 +1831,10 @@ async function saveRosterDoc(cat, updater, { mode = 'update' } = {}) {
         const mark = await store.checkNames(transaction, additions);
         mark();
       }
+      let action = exists ? 'category.edit' : 'category.create';
+      if (additions.length) action = 'roster.add';
+      else if (existing.workers.length > payload.workers.length) action = 'roster.remove';
+      store.audit(transaction, action, 'worker_roster', cat, existing, payload);
       transaction.set(docRef, payload);
       return payload;
     });

@@ -121,7 +121,8 @@
       } catch (_) { /* ignore storage errors */ }
     };
 
-    const saveRole = (uid, original, changes) => changeAdmin(db, { doc, runTransaction }, uid, original, changes);
+    const saveRole = (uid, original, changes) => changeAdmin(db,
+      { doc, collection, runTransaction, serverTimestamp }, uid, original, changes, { user, role });
     const createButton = $('createUserForm').querySelector('button[type="submit"]');
     createButton.disabled = true;
     let categoriesReady = false;

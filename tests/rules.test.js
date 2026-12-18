@@ -440,3 +440,94 @@ test('payroll record identity cannot be changed by an in-place update', async ()
   await assertFails(updateDoc(record, { workerType: OTHER_CAT }));
   await assertFails(updateDoc(record, { recordMonth: '2026-12' }));
 });
+
+function auditContext(uid) {
+  return testEnv.authenticatedContext(uid, { email: uid + '@example.test' }).firestore();
+}
+
+function createAuditedCategory(db, patch = {}) {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'worker_roster', 'NewTeam'), { category: 'NewTeam', workers: [] });
+  batch.set(doc(db, 'audit_logs', 'event'), {
+    actorUid: OWNER_UID, actorEmail: OWNER_UID + '@example.test', actorRole: 'owner',
+    entityType: 'worker_roster', entityId: 'NewTeam', action: 'category.create',
+    changedFields: [], timestamp: serverTimestamp(), ...patch
+  });
+  return batch.commit();
+}
+
+test('audit: owner reads, anonymous/admin/unassigned cannot read, nobody can change history', async () => {
+  const owner = auditContext(OWNER_UID);
+  const anonymous = testEnv.unauthenticatedContext().firestore();
+  const admin = auditContext(ADMIN_UID);
+  await assertSucceeds(createAuditedCategory(owner));
+  const event = doc(owner, 'audit_logs', 'event');
+  const stored = (await assertSucceeds(getDoc(event))).data();
+  assert.equal(stored.actorUid, OWNER_UID);
+  await assertSucceeds(getDocs(collection(owner, 'audit_logs')));
+  for (const db of [anonymous, admin, auditContext(NOROLE_UID)]) {
+    await assertFails(getDoc(doc(db, 'audit_logs', 'event')));
+    await assertFails(getDocs(collection(db, 'audit_logs')));
+    await assertFails(setDoc(doc(db, 'audit_logs', 'fake'), stored));
+  }
+  for (const db of [anonymous, admin, owner, auditContext(OTHER_OWNER_UID)]) {
+    const ref = doc(db, 'audit_logs', 'event');
+    await assertFails(updateDoc(ref, { entityId: 'tampered' }));
+    await assertFails(setDoc(ref, stored));
+    await assertFails(deleteDoc(ref));
+  }
+});
+
+test('audit: spoofed actors, unsafe fields and invalid transitions roll back the associated write', async () => {
+  const db = auditContext(OWNER_UID);
+  for (const patch of [
+    { actorUid: ADMIN_UID }, { actorRole: 'admin' }, { actorEmail: 'other@example.test' },
+    { timestamp: Timestamp.fromMillis(1) }, { changedFields: ['password'] }, { token: 'fake' },
+    { action: 'category.delete' }, { entityType: 'roles' }, { entityId: 'unrelated' },
+    { action: 'unknown' }, { changedFields: null }
+  ]) await assertFails(createAuditedCategory(db, patch));
+  assert.equal((await getDoc(doc(db, 'worker_roster', 'NewTeam'))).exists(), false);
+  assert.equal((await getDocs(collection(db, 'audit_logs'))).empty, true);
+});
+
+test('audit: admin may log only the matching pending input mutation', async () => {
+  const db = auditContext(ADMIN_UID);
+  const input = validInputPayload();
+  const id = input.workerName + '__' + input.recordMonth;
+  const entry = {
+    actorUid: ADMIN_UID, actorEmail: ADMIN_UID + '@example.test', actorRole: 'admin',
+    entityType: 'payroll_inputs', entityId: id, action: 'input.create',
+    changedFields: [], timestamp: serverTimestamp()
+  };
+  const submit = patch => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'payroll_activity', input.workerName), { inputId: id, updatedAt: serverTimestamp() });
+    batch.set(doc(db, 'payroll_inputs', id), input);
+    batch.set(doc(db, 'audit_logs', 'adminEvent'), { ...entry, ...patch });
+    return batch.commit();
+  };
+  await assertFails(submit({ actorRole: 'owner' }));
+  await assertFails(submit({ action: 'role.create', entityType: 'roles' }));
+  await assertFails(submit({ actorUid: OTHER_ADMIN_UID }));
+  await assertSucceeds(submit({}));
+  await assertFails(setDoc(doc(db, 'audit_logs', 'replay'), entry));
+});
+
+test('audit: payslip edits and roster membership changes require the matching document update', async () => {
+  const db = auditContext(OWNER_UID);
+  const id = 'Test Worker 1__2026-10';
+  await setDoc(doc(db, 'payroll_records', id), validRecordPayload());
+  const change = (action, entityType, entityId, patch) => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, entityType, entityId), patch);
+    batch.set(doc(collection(db, 'audit_logs')), {
+      actorUid: OWNER_UID, actorEmail: OWNER_UID + '@example.test', actorRole: 'owner',
+      action, entityType, entityId, changedFields: Object.keys(patch), timestamp: serverTimestamp()
+    });
+    return batch.commit();
+  };
+  await assertFails(change('payroll.create', 'payroll_records', id, { insentif: 1 }));
+  await assertSucceeds(change('payroll.edit', 'payroll_records', id, { insentif: 1 }));
+  await assertSucceeds(change('roster.add', 'worker_roster', ALLOWED_CAT, { workers: ['Test Worker 1', 'New'] }));
+  await assertSucceeds(change('roster.remove', 'worker_roster', ALLOWED_CAT, { workers: ['Test Worker 1'] }));
+});

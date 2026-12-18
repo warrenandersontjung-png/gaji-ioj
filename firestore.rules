@@ -331,6 +331,68 @@ service cloud.firestore {
     // Rules Definition
     // ===============================================================
 
+    // Audit evidence must accompany a matching document transition. Existing
+    // business rules still authorize each actual write independently.
+    function validAudit(d) {
+      return d.keys().hasOnly(['actorUid', 'actorEmail', 'actorRole', 'action',
+          'entityType', 'entityId', 'changedFields', 'timestamp'])
+        && d.actorUid == request.auth.uid && d.actorRole == role()
+        && d.actorEmail is string && d.actorEmail.size() > 0
+        && d.actorEmail == request.auth.token.email
+        && d.timestamp == request.time
+        && d.entityId is string && d.entityId.matches('[^/]+')
+        && d.entityType in ['payroll_records', 'payroll_inputs', 'roles', 'worker_roster', 'default_wages']
+        && d.changedFields is list && d.changedFields.size() <= 25
+        && d.changedFields.hasOnly([
+          'workerName', 'workerType', 'recordMonth', 'defaultGajiPokok', 'uangMakan',
+          'insentif', 'kasbonLama', 'potonganKasbon', 'kasbonKantor', 'hasKerajinanBonus',
+          'isLombok', 'excludeBaseSalary', 'excludeInsentif', 'excludeKerajinan',
+          'inheritCategoryRules', 'metrics', 'rules', 'ruleFlags', 'appliedRules',
+          'workers', 'workerRules', 'role', 'displayName', 'allowedCategories', 'status'
+        ]);
+    }
+
+    function auditInput(d, path) {
+      return (d.action == 'input.create' && !exists(path) && existsAfter(path)
+          && getAfter(path).data.submittedByUid == request.auth.uid)
+        || (d.action == 'input.delete' && exists(path) && !existsAfter(path)
+          && get(path).data.status == 'pending'
+          && (isOwner() || get(path).data.submittedByUid == request.auth.uid));
+    }
+
+    function auditOwnerChange(d, path) {
+      let actions = {
+        'roles': ['role.create', 'role.edit', 'role.delete'],
+        'worker_roster': ['category.create', 'category.edit', 'category.delete', 'roster.add', 'roster.remove'],
+        'default_wages': ['employee.edit'],
+        'payroll_records': ['payroll.create', 'payroll.lombok', 'payroll.finalize', 'payroll.edit', 'payroll.move', 'payroll.delete']
+      };
+      return d.action in actions[d.entityType] && (
+        (d.action in ['category.delete', 'role.delete', 'payroll.delete']
+          && exists(path) && !existsAfter(path))
+        || (existsAfter(path) && (
+          (!exists(path) && d.action in ['category.create', 'role.create', 'employee.edit',
+            'payroll.create', 'payroll.lombok', 'payroll.finalize', 'payroll.move'])
+          || (d.action in ['category.edit', 'roster.add', 'roster.remove', 'role.edit', 'employee.edit', 'payroll.edit']
+            && exists(path) && get(path).data != getAfter(path).data)
+        ))
+      );
+    }
+
+    function matchesAuditChange(d) {
+      let path = /databases/$(database)/documents/$(d.entityType)/$(d.entityId);
+      return d.entityType == 'payroll_inputs'
+        ? auditInput(d, path)
+        : isOwner() && auditOwnerChange(d, path);
+    }
+
+    match /audit_logs/{eventId} {
+      allow read: if isOwner();
+      allow create: if isStaff() && validAudit(request.resource.data)
+        && matchesAuditChange(request.resource.data);
+      allow update, delete: if false;
+    }
+
     // 1. User Roles
     match /roles/{uid} {
       allow read: if request.auth != null && (request.auth.uid == uid || isOwner());

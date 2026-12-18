@@ -1,3 +1,5 @@
+import { auditWriter, changedFields } from './audit-log.js';
+
 export function splitCategories(selected, current) {
   const valid = new Set(current);
   return {
@@ -7,7 +9,9 @@ export function splitCategories(selected, current) {
 }
 
 // Keep Auth creation/rollback outside this callback: Firestore can retry it.
-export function changeAdmin(db, { doc, runTransaction }, uid, original, changes) {
+export function changeAdmin(db, sdk, uid, original, changes, actor) {
+  const { doc, runTransaction } = sdk;
+  const audit = auditWriter(db, sdk, actor);
   return runTransaction(db, async tx => {
     const ref = doc(db, 'roles', uid);
     const current = (await tx.get(ref)).data();
@@ -22,6 +26,7 @@ export function changeAdmin(db, { doc, runTransaction }, uid, original, changes)
     }
 
     if (!changes) {
+      audit(tx, 'role.delete', 'roles', uid);
       tx.delete(ref);
       return;
     }
@@ -29,6 +34,8 @@ export function changeAdmin(db, { doc, runTransaction }, uid, original, changes)
     if (!categories.length || categories.some(snap => !snap.exists())) {
       throw new Error('Select at least one current category. Reload Team if a category was deleted.');
     }
+    if (original && !changedFields(current, changes).length) return;
+    audit(tx, original ? 'role.edit' : 'role.create', 'roles', uid, current, changes);
     if (original) tx.update(ref, changes);
     else tx.set(ref, changes);
   });
