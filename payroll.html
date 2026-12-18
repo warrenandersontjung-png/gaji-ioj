@@ -5,39 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark light" />
   <title>Payroll &amp; Performance Suite</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            base:           'rgb(var(--c-base) / <alpha-value>)',
-            panel:          'rgb(var(--c-panel) / <alpha-value>)',
-            inset:          'rgb(var(--c-inset) / <alpha-value>)',
-            line:           'rgb(var(--c-line) / <alpha-value>)',
-            'line-strong':  'rgb(var(--c-line-soft) / <alpha-value>)',
-            fg:             'rgb(var(--c-fg) / <alpha-value>)',
-            'fg-soft':      'rgb(var(--c-fg-soft) / <alpha-value>)',
-            muted:          'rgb(var(--c-muted) / <alpha-value>)',
-            dim:            'rgb(var(--c-dim) / <alpha-value>)',
-            brand:          'rgb(var(--c-brand) / <alpha-value>)',
-            'brand-solid':  'rgb(var(--c-brand-solid) / <alpha-value>)',
-            success:        'rgb(var(--c-success) / <alpha-value>)',
-            'success-solid':'rgb(var(--c-success-solid) / <alpha-value>)',
-            warn:           'rgb(var(--c-warn) / <alpha-value>)',
-            'warn-solid':   'rgb(var(--c-warn-solid) / <alpha-value>)',
-            danger:         'rgb(var(--c-danger) / <alpha-value>)',
-            'danger-solid': 'rgb(var(--c-danger-solid) / <alpha-value>)'
-          }
-        }
-      }
-    };
-  </script>
+  <link rel="stylesheet" href="tailwind.css" />
 
   <link rel="stylesheet" href="styles.css" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" referrerpolicy="no-referrer"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" referrerpolicy="no-referrer"></script>
 
   <style>
     :root { color-scheme: dark; --c-base: 10 10 11; --c-panel: 22 22 24; --c-inset: 14 14 16; --c-line: 40 40 44; --c-line-soft: 63 63 70; --c-fg: 250 250 250; --c-fg-soft: 212 212 216; --c-muted: 161 161 170; --c-dim: 113 113 122; --c-brand: 239 68 68; --c-brand-solid: 220 38 38; --c-success: 52 211 153; --c-success-solid: 16 185 129; --c-warn: 251 191 36; --c-warn-solid: 217 119 6; --c-danger: 251 113 133; --c-danger-solid: 225 29 72; --glass: rgba(20,20,22,.94); --glow-brand: rgba(220,38,38,.10); --glow-success: rgba(16,185,129,.18); --glow-warn: rgba(245,158,11,.18); }
@@ -216,47 +188,6 @@
       </div>
     </section>
 
-    <!-- Base Wage & Worker Loan Management (Owner Only) -->
-    <section id="gajiPokokSettingsSection" class="glass glow-warn hidden overflow-hidden rounded-3xl">
-      <div class="flex items-center justify-between gap-4 p-6 sm:p-8">
-        <div class="flex items-center gap-2.5">
-          <span class="h-2 w-2 rounded-full bg-amber-400"></span>
-          <h2 class="text-base sm:text-lg font-bold tracking-wide text-warn">Base Wage &amp; Worker Loan Management</h2>
-        </div>
-        <a href="#roster" id="openWorkerRosterBtn" title="Manage worker roster" class="btn btn-ghost !border-warn/40 !px-3.5 !py-2.5 !text-warn hover:!bg-warn/15 rounded-2xl text-[10px] shadow-sm">
-          <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-          <span>Manage Roster</span>
-        </a>
-      </div>
-      <div id="settingsContent" class="border-t border-warn/25">
-        <div class="p-6 sm:p-8">
-          <form id="gajiPokokForm" class="space-y-6" novalidate>
-            <div class="grid grid-cols-1 gap-5 rounded-2xl border border-line/70 bg-inset/60 p-5 md:grid-cols-2 shadow-inner">
-              <div><label for="settingCategorySelect" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-muted">Category Filter</label><select id="settingCategorySelect" class="field"></select></div>
-              <div><label for="settingWorkerSelect" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-muted">Worker</label><select id="settingWorkerSelect" required class="field"><option value="" disabled selected>Select Worker</option></select></div>
-            </div>
-            <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
-              <div><label for="settingGajiPokokAmount" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Base Salary (Gaji Pokok)</label><input type="text" id="settingGajiPokokAmount" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
-              <div><label for="settingInsentifAmount" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Incentive (Insentif)</label><input type="text" id="settingInsentifAmount" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
-              <div><label for="settingUangMakanAmount" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Meal Allowance (Uang Makan)</label><input type="text" id="settingUangMakanAmount" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
-            </div>
-            <div class="grid grid-cols-1 gap-5 rounded-2xl border border-warn/30 bg-warn/5 p-5 md:grid-cols-3 shadow-inner">
-              <div><label for="settingKasbonLama" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-warn">Total Existing Loan</label><input type="text" id="settingKasbonLama" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
-              <div><label for="settingPotonganKasbon" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-warn">Monthly Deduction</label><input type="text" id="settingPotonganKasbon" value="0" required inputmode="numeric" class="field money-input font-mono" /></div>
-              <div>
-                <span class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-warn">Remaining Loan</span>
-                <output id="settingSisaKasbonDisplay" class="block rounded-xl border border-line/80 bg-inset px-4 py-2.5 font-mono text-xs font-bold text-warn shadow-inner">Rp 0</output>
-              </div>
-            </div>
-            <button type="submit" class="btn btn-warn w-full !py-3.5 text-xs shadow-xl">
-              <span>Save Baseline &amp; Loan Configuration</span>
-              <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-            </button>
-          </form>
-        </div>
-      </div>
-    </section>
-
     <!-- Financial & Performance Overview Table Section -->
     <section id="ownerSection" class="glass glow-success hidden overflow-hidden rounded-3xl">
       <section id="pendingInputsSection" class="glass hidden overflow-hidden rounded-2xl border border-danger/30">
@@ -368,7 +299,6 @@
           </div>
           <p class="mt-1.5 text-xs text-muted">Manage categories, workers, and per-category or per-person calculation rules in Firebase.</p>
         </div>
-        <button type="button" id="seedStarterRulesBtn" class="shrink-0 self-start rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-2 text-[10px] font-bold uppercase tracking-wider text-warn transition-colors hover:bg-warn/20 sm:self-center">Seed Starter Categories &amp; Rules</button>
       </div>
 
       <div class="space-y-6 p-6 sm:p-8">
@@ -393,15 +323,15 @@
             <div id="categoryRulesList" class="divide-y divide-line/50 rounded-xl border border-line/60 bg-panel/40 px-3"></div>
 
             <form id="addCategoryRuleForm" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2" novalidate>
-              <input type="text" id="catRuleLabel" required placeholder="Rule label (e.g. Bonus Penjualan GPS)" class="field text-xs" />
-              <select id="catRuleType" class="field text-xs">
+              <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rule label</span><input type="text" id="catRuleLabel" required placeholder="Rule label (e.g. Bonus Penjualan GPS)" class="field text-xs" /></label>
+              <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rule type</span><select id="catRuleType" class="field text-xs">
                 <option value="per_unit">Per Unit (Units × Rate)</option>
                 <option value="percentage">Percentage (% of Amount)</option>
                 <option value="fixed">Fixed Allowance (Auto-added)</option>
                 <option value="insentif_override">Insentif Override</option>
-              </select>
-              <input type="number" id="catRuleRate" min="0" step="any" value="0" placeholder="Rate (IDR or % e.g. 1)" class="field font-mono text-xs" />
-              <input type="text" id="catRuleCombineGroup" placeholder="Optional group (e.g. Pasang + Cek)" class="field text-xs" />
+              </select></label>
+              <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rate (IDR or %)</span><input type="number" id="catRuleRate" required min="0" step="any" value="0" placeholder="Rate (IDR or % e.g. 1)" class="field font-mono text-xs" /></label>
+              <label class="block text-xs text-fg-soft"><span class="mb-1 block">Group (optional)</span><input type="text" id="catRuleCombineGroup" placeholder="Optional group (e.g. Pasang + Cek)" class="field text-xs" /></label>
               <button type="submit" class="btn btn-ghost sm:col-span-2 !border-brand/40 !text-brand !py-2 text-xs">+ Add Category Rule</button>
             </form>
           </section>
@@ -431,44 +361,114 @@
             </div>
           </div>
         </div>
-
-        <!-- Per-Person Rule Editor -->
-        <section id="workerRuleEditor" class="hidden space-y-4 rounded-2xl border border-warn/40 bg-warn/5 p-5 shadow-inner">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <span class="text-[10px] font-bold uppercase tracking-wider text-warn">Per-Person Rules</span>
-              <h3 id="workerRuleTitle" class="text-sm font-bold text-fg">—</h3>
-            </div>
-            <button type="button" id="closeWorkerRuleEditorBtn" class="rounded-lg px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted hover:bg-panel hover:text-fg">Close</button>
-          </div>
-
-          <div class="grid grid-cols-1 gap-3 text-xs text-fg-soft sm:grid-cols-2 lg:grid-cols-4">
-            <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleInherit" class="accent-warn" checked /> Inherit category rules</label>
-            <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleIsLombok" class="accent-warn" /> Lombok worker (no Kerajinan)</label>
-            <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleExcludeBase" class="accent-warn" /> Exclude Base Salary</label>
-            <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleExcludeInsentif" class="accent-warn" /> Exclude Insentif</label>
-          </div>
-
-          <div id="workerRulesList" class="divide-y divide-line/50 rounded-xl border border-line/60 bg-panel/40 px-3"></div>
-
-          <form id="addWorkerRuleForm" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4" novalidate>
-            <input type="text" id="workerRuleLabel" required placeholder="Person rule label" class="field text-xs" />
-            <select id="workerRuleType" class="field text-xs">
-              <option value="per_unit">Per Unit (Units × Rate)</option>
-              <option value="percentage">Percentage (% of Amount)</option>
-              <option value="fixed">Fixed Allowance (Auto-added)</option>
-              <option value="insentif_override">Insentif Override</option>
-            </select>
-            <input type="number" id="workerRuleRate" min="0" step="any" value="0" placeholder="Rate (IDR or % e.g. 1)" class="field font-mono text-xs" />
-            <input type="text" id="workerRuleCombineGroup" placeholder="Optional group" class="field text-xs" />
-            <button type="submit" class="btn btn-warn sm:col-span-2 lg:col-span-4 !py-2 text-xs">+ Add Person Rule</button>
-          </form>
-
-          <button type="button" id="saveWorkerRuleFlagsBtn" class="btn btn-success w-full !py-2.5 text-xs">Save Person Flags</button>
-        </section>
       </div>
     </section>
   </main>
+
+  <!-- Unified Edit Employee Modal (Owner Only) -->
+  <dialog id="editWorkerModal" aria-labelledby="editWorkerModalTitle" class="m-auto w-[calc(100%-2rem)] max-w-3xl overflow-hidden rounded-3xl border border-line bg-panel p-0 text-fg shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm">
+    <div class="flex items-start justify-between gap-4 border-b border-line/70 bg-inset/80 px-6 py-5">
+      <div class="min-w-0">
+        <span class="block text-[10px] font-bold uppercase tracking-widest text-brand">Edit Employee</span>
+        <h2 id="editWorkerModalTitle" class="mt-0.5 truncate text-lg font-extrabold text-fg">—</h2>
+      </div>
+      <button type="button" id="closeEditWorkerModalBtn" aria-label="Close modal" class="shrink-0 rounded-xl p-1.5 text-muted transition-colors hover:bg-panel hover:text-fg">
+        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="max-h-[calc(85vh-9rem)] space-y-6 overflow-y-auto p-6">
+      <form id="editWorkerModalForm" class="space-y-6" novalidate>
+        <!-- Identity & Category -->
+        <fieldset class="space-y-3 rounded-2xl border border-line/70 bg-inset/50 p-4">
+          <legend class="px-2 text-[10px] font-bold uppercase tracking-wider text-brand">Identity &amp; Category</legend>
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label for="editWorkerCategory" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted">Category</label>
+              <select id="editWorkerCategory" required class="field text-xs"></select>
+            </div>
+            <div>
+              <label for="editWorkerName" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-muted">Full Name</label>
+              <input type="text" id="editWorkerName" required maxlength="100" placeholder="Employee name" class="field text-xs" />
+            </div>
+          </div>
+        </fieldset>
+
+        <!-- Base Wage & Loan Configuration -->
+        <fieldset class="space-y-4 rounded-2xl border border-warn/30 bg-warn/5 p-4">
+          <legend class="px-2 text-[10px] font-bold uppercase tracking-wider text-warn">Base Wage &amp; Loan Settings</legend>
+          <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            <div>
+              <label for="editWorkerGajiPokok" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Base Salary (Gaji Pokok)</label>
+              <input type="text" id="editWorkerGajiPokok" value="0" inputmode="numeric" class="field money-input font-mono text-xs" />
+            </div>
+            <div>
+              <label for="editWorkerInsentif" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Incentive (Insentif)</label>
+              <input type="text" id="editWorkerInsentif" value="0" inputmode="numeric" class="field money-input font-mono text-xs" />
+            </div>
+            <div>
+              <label for="editWorkerUangMakan" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Meal Allowance (Uang Makan)</label>
+              <input type="text" id="editWorkerUangMakan" value="0" inputmode="numeric" class="field money-input font-mono text-xs" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 gap-3.5 border-t border-warn/20 pt-3.5 sm:grid-cols-3">
+            <div>
+              <label for="editWorkerKasbonLama" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-warn">Total Existing Loan</label>
+              <input type="text" id="editWorkerKasbonLama" value="0" inputmode="numeric" class="field money-input font-mono text-xs" />
+            </div>
+            <div>
+              <label for="editWorkerPotonganKasbon" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-warn">Monthly Deduction</label>
+              <input type="text" id="editWorkerPotonganKasbon" value="0" inputmode="numeric" class="field money-input font-mono text-xs" />
+            </div>
+            <div>
+              <span class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-warn">Projected Balance After Next Payroll</span>
+              <output id="editWorkerSisaKasbonDisplay" class="block rounded-xl border border-line/80 bg-inset px-4 py-2.5 font-mono text-xs font-bold text-warn shadow-inner">Rp 0</output>
+            </div>
+          </div>
+        </fieldset>
+
+        <!-- Per-Person Rule Flags -->
+        <fieldset class="space-y-3 rounded-2xl border border-line/70 bg-inset/50 p-4">
+          <legend class="px-2 text-[10px] font-bold uppercase tracking-wider text-fg-soft">Worker Rule Flags</legend>
+          <div class="grid grid-cols-1 gap-3 text-xs text-fg-soft sm:grid-cols-2">
+            <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleInherit" class="accent-warn" checked /> Inherit category rules</label>
+            <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleIsLombok" class="accent-warn" /> Lombok worker (no Kerajinan)</label>
+            <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleExcludeKerajinan" class="accent-warn" /> Exclude Kerajinan even outside Lombok</label>
+            <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleExcludeBase" class="accent-warn" /> Exclude Base Salary</label>
+            <label class="flex items-center gap-2"><input type="checkbox" id="workerRuleExcludeInsentif" class="accent-warn" /> Exclude Insentif</label>
+          </div>
+        </fieldset>
+      </form>
+
+      <!-- Per-Person Custom Rules (drafted until Save Changes) -->
+      <section class="space-y-3 rounded-2xl border border-line/70 bg-inset/50 p-4">
+        <h3 class="text-[10px] font-bold uppercase tracking-wider text-fg-soft">Custom Person Rules</h3>
+        <div id="workerRulesList" class="divide-y divide-line/50 rounded-xl border border-line/60 bg-panel/40 px-3"></div>
+        <form id="addWorkerRuleForm" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4" novalidate>
+          <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rule label</span><input type="text" id="workerRuleLabel" required placeholder="Person rule label" class="field text-xs" /></label>
+          <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rule type</span><select id="workerRuleType" class="field text-xs">
+            <option value="per_unit">Per Unit (Units × Rate)</option>
+            <option value="percentage">Percentage (% of Amount)</option>
+            <option value="fixed">Fixed Allowance (Auto-added)</option>
+            <option value="insentif_override">Insentif Override</option>
+          </select></label>
+          <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rate (IDR or %)</span><input type="number" id="workerRuleRate" required min="0" step="any" value="0" placeholder="Rate (IDR or % e.g. 1)" class="field font-mono text-xs" /></label>
+          <label class="block text-xs text-fg-soft"><span class="mb-1 block">Group (optional)</span><input type="text" id="workerRuleCombineGroup" placeholder="Optional group" class="field text-xs" /></label>
+          <button type="submit" class="btn btn-warn sm:col-span-2 lg:col-span-4 !py-2 text-xs">+ Add Person Rule</button>
+          <button type="reset" class="btn btn-ghost sm:col-span-2 lg:col-span-4 !py-2 text-xs">Clear rule</button>
+        </form>
+      </section>
+    </div>
+
+    <div class="flex flex-col-reverse items-stretch justify-between gap-3 border-t border-line/70 bg-inset/80 px-6 py-4 sm:flex-row sm:items-center">
+      <div><p id="editWorkerError" role="alert" class="text-xs font-semibold text-danger"></p>
+        <p class="text-[10px] text-muted">Loans are deducted when payroll is finalized. Renaming requires no payroll history or inputs.</p></div>
+      <div class="flex shrink-0 justify-end gap-2">
+        <button type="button" id="cancelEditWorkerModalBtn" class="btn btn-ghost !px-4 !py-2 text-xs">Cancel</button>
+        <button type="submit" form="editWorkerModalForm" id="saveEditWorkerModalBtn" aria-live="polite" class="btn btn-brand !px-5 !py-2 text-xs">Save Changes</button>
+      </div>
+    </div>
+  </dialog>
 
   <div id="toastHost" aria-live="polite" aria-atomic="true"></div>
 

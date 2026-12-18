@@ -1,16 +1,20 @@
+import { createEmployeeEditor } from './employee-editor.js';
+import { createMetricFields } from './payroll-fields.js';
+import { loadExportLibrary } from './export-libraries.js';
 /* ==========================================================================
    Payroll Portal — dashboard controller
    ========================================================================== */
 
 import {
-  collection, doc, setDoc, deleteDoc, runTransaction,
+  collection, doc, deleteDoc, runTransaction,
   query, where, getDocs, orderBy, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import * as firestore from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { payrollStore, editValues, trustedPayroll } from './payroll-transactions.js';
 import { db, requireRole, logout } from "./firebase-init.js";
 import { initializeSidebar } from "./sidebar.js";
 import {
   BONUS_KERAJINAN,
-  STARTER_CATEGORIES_PRESET,
   slugifyRuleId,
   normalizeRule,
   getEffectiveWorkerConfig,
@@ -22,10 +26,12 @@ import {
   calculateTotalWage
 } from "./payroll-utils.js";
 
+const store = payrollStore(db, firestore);
 const $  = (id) => document.getElementById(id);
 const on = (el, evt, fn, opts) => el && el.addEventListener(evt, fn, opts);
 const state = { user: null, uid: null, role: null, isOwner: false, allowedCategories: [], rosterDocs: {}, roster: {}, wages: {}, records: [], inputs: [], pendingInputs: [] };
 let lombokFormDirty = false;
+let lombokOriginal = null;
 let payrollWagesLoaded = false;
 let payrollRecordsLoaded = false;
 const pendingInputQueue = [];
@@ -61,7 +67,7 @@ function getAllCategories() {
 }
 
 function getAvailableCategories() {
-  return state.isOwner ? getAllCategories() : state.allowedCategories.filter((c) => c in state.rosterDocs || state.allowedCategories.includes(c));
+  return state.isOwner ? getAllCategories() : state.allowedCategories.slice();
 }
 
 function getLombokWorkers() {
@@ -97,8 +103,14 @@ function fillCategorySelect(select, { includeAll = false, allLabel = 'All Catego
 function refreshCategorySelects() {
   const allCats = getAllCategories();
   const availCats = getAvailableCategories();
-  fillCategorySelect($('settingCategorySelect'), { includeAll: true, categories: allCats });
   fillCategorySelect($('newWorkerCategory'), { categories: allCats });
+  const editCategory = $('editWorkerCategory');
+  const selected = editCategory?.value;
+  fillCategorySelect(editCategory, { categories: allCats });
+  if ($('editWorkerModal')?.open && selected && !allCats.includes(selected)) {
+    editCategory.value = '';
+    editor?.categoryRemoved();
+  }
   fillCategorySelect($('rosterCategoryFilter'), { includeAll: true, categories: allCats });
   fillCategorySelect($('ruleCategorySelect'), { categories: allCats });
   fillCategorySelect($('workerType'), { categories: availCats });
@@ -132,13 +144,11 @@ fillCategorySelect($('workerType'), { categories: getAvailableCategories() });
 (function applyRolePermissions() {
   if (state.isOwner) {
     $('ownerSection')?.classList.remove('hidden');
-    $('gajiPokokSettingsSection')?.classList.remove('hidden');
     $('lombokFormSection')?.classList.remove('hidden');
     $('adminInputsSection')?.remove();
   } else {
     $('overviewSection')?.remove();
     $('ownerSection')?.remove();
-    $('gajiPokokSettingsSection')?.remove();
     $('lombokFormSection')?.remove();
     $('pendingInputsSection')?.remove();
     $('workerRosterSection')?.remove();
@@ -188,7 +198,6 @@ function bindCollapsible(triggers, panel, chevron, labelEl, onToggle) {
   list.forEach((el) => { el.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); toggle(); }); });
   render(); return { toggle, isCollapsed: () => collapsed };
 }
-bindCollapsible([$('toggleSettingsBtn')], $('settingsContent'), $('settingsChevron'), $('settingsToggleLabel'));
 bindCollapsible([$('toggleLombokBtn')], $('lombokContent'), $('lombokChevron'), $('lombokToggleLabel'));
 bindCollapsible([$('toggleAdminBtn')], $('adminContent'), $('adminChevron'), $('adminToggleLabel'));
 
@@ -202,51 +211,13 @@ if (filterToolbar && $('toggleFilterBtn')) {
 }
 
 const workerTypeSelect = $('workerType'); const workerSelect = $('workerName');
-const field = (id, label, { type = 'number', value = '0', money = false, min = '0', placeholder = '' } = {}) => `<div><label for="${id}" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-brand">${label}</label><input type="${type}" id="${id}" value="${value}" ${type === 'number' ? `min="${min}"` : ''} inputmode="${money ? 'numeric' : 'decimal'}" class="field ${money ? 'money-input' : ''} font-mono" placeholder="${placeholder}" /></div>`;
-const lombokField = (id, label, { type = 'number', value = '0', money = false, min = '0', placeholder = '' } = {}) => `<div><label for="${id}" class="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-warn">${label}</label><input type="${type}" id="${id}" value="${value}" ${type === 'number' ? `min="${min}"` : ''} inputmode="${money ? 'numeric' : 'decimal'}" class="field ${money ? 'money-input' : ''} font-mono" placeholder="${placeholder}" /></div>`;
-
-function renderRulesInputs(container, cat, workerName, prefix = '', fieldBuilder = field) {
-  if (!container) return;
-  const cfg = getEffectiveWorkerConfig(state.rosterDocs[cat], workerName);
-  const inputRules = cfg.rules.filter((r) => r.type !== 'fixed');
-  const fixedRules = cfg.rules.filter((r) => r.type === 'fixed');
-
-  if (inputRules.length === 0 && fixedRules.length === 0) {
-    const empty = document.createElement('p');
-    empty.className = 'md:col-span-2 text-xs italic text-muted';
-    empty.textContent = workerName
-      ? 'No variable metrics required for this worker — standard wage components apply.'
-      : 'Select a worker to load their performance fields.';
-    container.replaceChildren(empty);
-    return;
-  }
-
-  let html = '';
-  inputRules.forEach((rule) => {
-    const inputId = `${prefix}rule_${rule.id}`;
-    const isMoney = rule.type === 'percentage' || rule.type === 'insentif_override';
-    const spanClass = inputRules.length === 1 ? 'md:col-span-2' : '';
-    const inner = fieldBuilder(inputId, rule.inputLabel || rule.label, {
-      type: isMoney ? 'text' : 'number',
-      value: isMoney ? '' : '0',
-      money: isMoney,
-      placeholder: isMoney ? (rule.type === 'insentif_override' ? 'Leave blank for default' : 'Optional...') : ''
-    });
-    html += spanClass ? `<div class="${spanClass}">${inner}</div>` : inner;
-  });
-  container.innerHTML = html;
-  fixedRules.forEach((rule) => {
-    const note = document.createElement('p');
-    note.className = 'md:col-span-2 text-xs text-muted';
-    note.textContent = `Auto-applied: ${rule.label} (+${rupiah(rule.rate)})`;
-    container.appendChild(note);
-  });
-}
+const regularFields = createMetricFields($('dynamicInputs'), '', rupiah);
+const lombokFields = createMetricFields($('lombokDynamicInputs'), 'lombok_', rupiah);
 
 function renderDynamicInputs() {
   const cat = workerTypeSelect.value; const w = workerSelect.value;
   if ($('punctualityBlock')) $('punctualityBlock').classList.remove('hidden');
-  renderRulesInputs($('dynamicInputs'), cat, w, '', field);
+  regularFields.render(w, $('recordMonth').value, getEffectiveWorkerConfig(state.rosterDocs[cat], w));
 }
 
 function renderLombokDynamicInputs() {
@@ -254,7 +225,7 @@ function renderLombokDynamicInputs() {
   const w = $('lombokWorker').value;
   const cat = getLombokCategory(w);
   $('lombokCategoryDisplay').textContent = cat || '—';
-  renderRulesInputs($('lombokDynamicInputs'), cat, w, 'lombok_', lombokField);
+  lombokFields.render(w, $('lombokRecordMonth').value, getEffectiveWorkerConfig(state.rosterDocs[cat], w));
 }
 
 function updateWorkerOptions() {
@@ -267,15 +238,6 @@ function updateWorkerOptions() {
   workers.forEach((name) => workerSelect.appendChild(new Option(name, name)));
   if (prev && workers.includes(prev)) workerSelect.value = prev;
 }
-function updateSettingsWorkerDropdown() {
-  if (!$('settingCategorySelect') || !$('settingWorkerSelect')) return;
-  const cat = $('settingCategorySelect').value;
-  const prev = $('settingWorkerSelect').value;
-  const list = cat === 'ALL' ? [...new Set(Object.values(state.roster).flat())].sort((a, b) => a.localeCompare(b)) : (state.roster[cat] || []);
-  const sel = $('settingWorkerSelect'); sel.replaceChildren(new Option('Select Worker', '', true, true)); sel.firstElementChild.disabled = true;
-  list.forEach((name) => sel.appendChild(new Option(name, name)));
-  if (prev && list.includes(prev)) sel.value = prev;
-}
 function populateLombokWorkerDropdown() {
   const sel = $('lombokWorker'); if (!sel) return;
   const prev = sel.value;
@@ -284,20 +246,6 @@ function populateLombokWorkerDropdown() {
   lombokWorkers.forEach((w) => sel.appendChild(new Option(`${w.name} — ${w.category}`, w.name)));
   if (prev && lombokWorkers.some((w) => w.name === prev)) sel.value = prev;
 }
-
-const SETTING_FIELDS = ['settingGajiPokokAmount', 'settingInsentifAmount', 'settingUangMakanAmount', 'settingKasbonLama', 'settingPotonganKasbon'];
-function updateSisaKasbonLive() {
-  const lama = parseMoney($('settingKasbonLama').value); const pot = parseMoney($('settingPotonganKasbon').value);
-  $('settingSisaKasbonDisplay').textContent = rupiah(Math.max(0, lama - pot));
-}
-function loadSettingsForWorker(workerName) {
-  const cfg = state.wages[workerName];
-  const vals = cfg ? { settingGajiPokokAmount: cfg.defaultGajiPokok, settingInsentifAmount: cfg.insentif, settingUangMakanAmount: cfg.uangMakan, settingKasbonLama: cfg.kasbonLama, settingPotonganKasbon: cfg.potonganKasbon } : Object.fromEntries(SETTING_FIELDS.map((id) => [id, 0]));
-  SETTING_FIELDS.forEach((id) => { $(id).value = formatMoney(vals[id] ?? 0); }); updateSisaKasbonLive();
-}
-on($('settingCategorySelect'), 'change', updateSettingsWorkerDropdown);
-on($('settingWorkerSelect'), 'change', (e) => loadSettingsForWorker(e.target.value));
-on($('settingKasbonLama'), 'input', updateSisaKasbonLive); on($('settingPotonganKasbon'), 'input', updateSisaKasbonLive);
 
 /* ==========================================================================
    Submit Records & Persist Deductions
@@ -321,19 +269,6 @@ function buildMetrics(category, workerName, prefix = '') {
   return metrics;
 }
 
-function buildRuleSnapshot(category, workerName) {
-  const cfg = getEffectiveWorkerConfig(state.rosterDocs[category], workerName);
-  return {
-    appliedRules: cfg.rules,
-    ruleFlags: {
-      isLombok: cfg.isLombok,
-      excludeBaseSalary: cfg.excludeBaseSalary,
-      excludeInsentif: cfg.excludeInsentif,
-      excludeKerajinan: cfg.excludeKerajinan
-    }
-  };
-}
-
 $('payrollForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const workerName = workerSelect.value, category = workerTypeSelect.value, month = $('recordMonth').value;
@@ -344,7 +279,6 @@ $('payrollForm').addEventListener('submit', async (e) => {
   const submitBtn = $('submitPayrollBtn'); submitBtn.disabled = true;
   try {
     const metrics = buildMetrics(category, workerName);
-    const { appliedRules, ruleFlags } = buildRuleSnapshot(category, workerName);
     const hasKerajinanBonus = $('hasKerajinanBonus').value === 'true';
     const kasbonKantor = parseMoney($('kasbonKantorInput').value);
 
@@ -357,6 +291,8 @@ $('payrollForm').addEventListener('submit', async (e) => {
         const recordRef = doc(db, 'payroll_records', recordId);
         const inputRef = doc(db, 'payroll_inputs', recordId);
         const wageRef = doc(db, 'default_wages', workerName);
+        const roster = await transaction.get(doc(db, 'worker_roster', category));
+        const snapshot = trustedPayroll(roster.data(), workerName, category, false, metrics);
         const recordSnap = await transaction.get(recordRef);
         const inputSnap = await transaction.get(inputRef);
         const wageSnap = await transaction.get(wageRef);
@@ -381,7 +317,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
           workerName, workerType: category, recordMonth: month,
           hasKerajinanBonus, isLombok: false, kasbonKantor, potonganKasbon: potongan, kasbonLama,
           defaultGajiPokok: cfg.defaultGajiPokok || 0, uangMakan: cfg.uangMakan || 0, insentif: cfg.insentif || 0,
-          metrics, appliedRules, ruleFlags, submittedBy: state.user || 'Admin', timestamp: serverTimestamp()
+          ...snapshot, submittedBy: state.user || 'Admin', timestamp: serverTimestamp()
         });
 
         transaction.set(wageRef, {
@@ -400,6 +336,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
           dupErr.code = 'duplicate-input';
           throw dupErr;
         }
+        transaction.set(doc(db, 'payroll_activity', workerName), { inputId, updatedAt: serverTimestamp() });
         transaction.set(inputRef, {
           workerName,
           workerType: category,
@@ -417,6 +354,8 @@ $('payrollForm').addEventListener('submit', async (e) => {
       toast(`Input for ${workerName} submitted for review.`, 'success');
     }
 
+    regularFields.submitted(workerName, month);
+    if (workerSelect.value !== workerName || $('recordMonth').value !== month) return;
     $('payrollForm').reset(); $('recordMonth').value = month;
     workerTypeSelect.value = category;
     updateWorkerOptions(); renderDynamicInputs(); $('kasbonKantorInput').value = '0';
@@ -425,7 +364,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
     else if (err?.code === 'pending-input-exists') toast(`A pending input for "${workerName}" (${month}) is being processed automatically.`, 'error', 6000);
     else if (err?.code === 'duplicate-input') toast(`"${workerName}" has already been submitted for ${month}.`, 'error', 5000);
     else if (err?.code === 'permission-denied') toast('Permission denied. Could not save submission.', 'error', 5000);
-    else toast('Could not save the record. Please try again.', 'error');
+    else toast(err.message || 'Could not save the record. Please try again.', 'error');
   }
   finally { submitBtn.disabled = false; }
 });
@@ -438,69 +377,32 @@ if (state.isOwner) {
 
   const submitBtn = $('lombokSubmitBtn'); submitBtn.disabled = true;
   try {
-    const dupSnap = await getDocs(query(collection(db, 'payroll_records'), where('workerName', '==', workerName), where('recordMonth', '==', month)));
-    if (!dupSnap.empty) { toast(`A record for "${workerName}" already exists for ${month}.`, 'error', 5000); return; }
-
+    if (!payrollWagesLoaded || !lombokOriginal) throw new Error('Wait for wage settings to load.');
+    const original = lombokOriginal;
     const metrics = buildMetrics(category, workerName, 'lombok_');
-    const { appliedRules, ruleFlags } = buildRuleSnapshot(category, workerName);
-    const enteredUangMakan = parseMoney($('lombokUangMakanInput').value);
-    const enteredInsentif = parseMoney($('lombokInsentifInput').value);
-    const enteredKasbonLama = parseMoney($('lombokKasbonLamaInput').value);
-    const enteredPotongan = parseMoney($('lombokPotonganKasbonInput').value);
+    const draft = {
+      uangMakan: parseMoney($('lombokUangMakanInput').value),
+      insentif: parseMoney($('lombokInsentifInput').value),
+      kasbonLama: parseMoney($('lombokKasbonLamaInput').value),
+      potonganKasbon: parseMoney($('lombokPotonganKasbonInput').value)
+    };
     const enteredKasbonKantor = parseMoney($('lombokKasbonKantorInput').value);
-    const potongan = enteredKasbonLama > 0 && enteredPotongan > 0 ? Math.min(enteredPotongan, enteredKasbonLama) : 0;
-    const sisaKasbon = Math.max(0, enteredKasbonLama - potongan);
-    const recordId = `${workerName}__${month}`;
-
-    await runTransaction(db, async (transaction) => {
-      const recordRef = doc(db, 'payroll_records', recordId);
-      const wageRef = doc(db, 'default_wages', workerName);
-      const recordSnap = await transaction.get(recordRef);
-      const wageSnap = await transaction.get(wageRef);
-
-      if (recordSnap.exists()) {
-        const dupErr = new Error('DUPLICATE_RECORD');
-        dupErr.code = 'duplicate-record';
-        throw dupErr;
-      }
-
-      const cfg = wageSnap.exists() ? wageSnap.data() : {};
-
-      transaction.set(recordRef, {
-        workerName, workerType: category, recordMonth: month,
-        hasKerajinanBonus: false, isLombok: true, kasbonKantor: enteredKasbonKantor,
-        potonganKasbon: potongan, kasbonLama: enteredKasbonLama, defaultGajiPokok: cfg.defaultGajiPokok || 0, uangMakan: enteredUangMakan,
-        insentif: enteredInsentif, metrics, appliedRules, ruleFlags, submittedBy: state.user || 'Admin', timestamp: serverTimestamp()
-      });
-
-      transaction.set(wageRef, {
-        uangMakan: enteredUangMakan, insentif: enteredInsentif, potonganKasbon: enteredPotongan,
-        kasbonLama: sisaKasbon, kasbonKantor: 0, updatedAt: serverTimestamp()
-      }, { merge: true });
-    });
+    const dupSnap = await getDocs(query(collection(db, 'payroll_records'), where('workerName', '==', workerName), where('recordMonth', '==', month)));
+    if (!dupSnap.empty) { toast('Payroll already exists for this month.', 'error'); return; }
+    await store.submitLombok({ workerName, month, category, metrics, original, draft,
+      enteredKasbonKantor, submittedBy: state.user || 'Owner' });
 
     toast(`Lombok record for ${workerName} submitted successfully.`, 'success');
+    lombokFields.submitted(workerName, month);
+    if ($('lombokWorker').value !== workerName || $('lombokRecordMonth').value !== month) return;
     lombokFormDirty = false;
     $('lombokForm').reset(); $('lombokRecordMonth').value = month; $('lombokKasbonKantorInput').value = '0';
-    $('lombokCategoryDisplay').textContent = '—'; $('lombokDynamicInputs').innerHTML = `<p class="md:col-span-2 text-xs italic text-muted">Select a Lombok worker to load their performance fields.</p>`;
+    renderLombokDynamicInputs();
   } catch (err) {
     if (err?.code === 'duplicate-record') toast(`A record for "${workerName}" already exists for ${month}.`, 'error', 5000);
-    else toast('Could not save the record. Please try again.', 'error');
+    else toast(err.message || 'Could not save the record. Please try again.', 'error');
   }
   finally { submitBtn.disabled = false; }
-  });
-
-  $('gajiPokokForm')?.addEventListener('submit', async (e) => {
-  e.preventDefault(); const workerName = $('settingWorkerSelect').value;
-  if (!workerName) { toast('Select a worker first.', 'error'); return; }
-  const payload = {
-    workerName, defaultGajiPokok: parseMoney($('settingGajiPokokAmount').value),
-    insentif: parseMoney($('settingInsentifAmount').value), uangMakan: parseMoney($('settingUangMakanAmount').value),
-    kasbonLama: parseMoney($('settingKasbonLama').value), potonganKasbon: parseMoney($('settingPotonganKasbon').value),
-    updatedAt: serverTimestamp()
-  };
-  try { await setDoc(doc(db, 'default_wages', workerName), payload); toast(`Wage & loan configuration saved for ${workerName}.`, 'success'); e.target.reset(); $('settingSisaKasbonDisplay').textContent = 'Rp 0'; updateSettingsWorkerDropdown(); }
-  catch (_err) { toast('Failed to save configuration.', 'error'); }
   });
 }
 
@@ -521,7 +423,6 @@ function applyRosterDocs(docsMap) {
   }
   refreshCategorySelects();
   updateWorkerOptions();
-  updateSettingsWorkerDropdown();
   populateLombokWorkerDropdown();
   renderDynamicInputs();
   renderLombokDynamicInputs();
@@ -560,7 +461,14 @@ if (state.isOwner) {
 }
 
 if (state.isOwner) {
-  onSnapshot(collection(db, 'default_wages'), (snap) => {
+  $('lombokSubmitBtn').disabled = true;
+  $('lombokWorker').disabled = true;
+  onSnapshot(collection(db, 'default_wages'), { includeMetadataChanges: true }, (snap) => {
+    if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+    if (!payrollWagesLoaded) {
+      $('lombokSubmitBtn').disabled = false;
+      $('lombokWorker').disabled = false;
+    }
     const map = {};
     snap.forEach((d) => {
       const x = d.data();
@@ -571,8 +479,9 @@ if (state.isOwner) {
     payrollWagesLoaded = true;
 
     const selectedLombok = $('lombokWorker')?.value;
-    if (!lombokFormDirty && selectedLombok && map[selectedLombok]) {
-        const cfg = map[selectedLombok];
+    if (selectedLombok && (!lombokFormDirty || !lombokOriginal)) {
+        const cfg = map[selectedLombok] || {};
+        lombokOriginal = editValues(cfg);
         $('lombokUangMakanInput').value = formatMoney(cfg.uangMakan || 0);
         $('lombokInsentifInput').value = formatMoney(cfg.insentif || 0);
         $('lombokKasbonLamaInput').value = formatMoney(cfg.kasbonLama || 0);
@@ -582,6 +491,8 @@ if (state.isOwner) {
     scheduleRender();
     renderOverview();
   }, (err) => {
+    payrollWagesLoaded = false;
+    $('lombokSubmitBtn').disabled = true;
     console.error('default_wages listener error:', err);
     toast(err?.code === 'permission-denied' ? 'Permission denied loading wages.' : 'Could not load wage data.', 'error');
   });
@@ -715,66 +626,7 @@ function renderPendingInputAttention() {
 async function finalizePendingInput(inputId) {
   if (!state.isOwner) return;
   try {
-    let workerLabel = '';
-    await runTransaction(db, async (transaction) => {
-      const inputRef = doc(db, 'payroll_inputs', inputId);
-      const inputSnap = await transaction.get(inputRef);
-      if (!inputSnap.exists() || inputSnap.data().status !== 'pending') {
-        const err = new Error('INPUT_NOT_PENDING');
-        err.code = 'input-not-pending';
-        throw err;
-      }
-
-      const inputData = inputSnap.data();
-      workerLabel = inputData.workerName || inputId;
-      const recordRef = doc(db, 'payroll_records', inputId);
-      const wageRef = doc(db, 'default_wages', inputData.workerName);
-      const recordSnap = await transaction.get(recordRef);
-      const wageSnap = await transaction.get(wageRef);
-
-      if (recordSnap.exists()) {
-        const err = new Error('DUPLICATE_RECORD');
-        err.code = 'duplicate-record';
-        throw err;
-      }
-
-      const cfg = wageSnap.exists() ? wageSnap.data() : {};
-      const kasbonLama = cfg.kasbonLama || 0, setting = cfg.potonganKasbon || 0;
-      const potongan = kasbonLama > 0 && setting > 0 ? Math.min(setting, kasbonLama) : 0;
-      const sisaKasbon = Math.max(0, kasbonLama - potongan);
-      const { appliedRules, ruleFlags } = buildRuleSnapshot(inputData.workerType, inputData.workerName);
-
-      transaction.set(recordRef, {
-        workerName: inputData.workerName,
-        workerType: inputData.workerType,
-        recordMonth: inputData.recordMonth,
-        hasKerajinanBonus: Boolean(inputData.hasKerajinanBonus),
-        isLombok: Boolean(ruleFlags.isLombok),
-        kasbonKantor: Number(inputData.kasbonKantor) || 0,
-        potonganKasbon: potongan,
-        kasbonLama,
-        defaultGajiPokok: cfg.defaultGajiPokok || 0,
-        uangMakan: cfg.uangMakan || 0,
-        insentif: cfg.insentif || 0,
-        metrics: inputData.metrics || {},
-        appliedRules,
-        ruleFlags,
-        submittedBy: inputData.submittedByName || 'Admin',
-        timestamp: serverTimestamp()
-      });
-
-      transaction.set(wageRef, {
-        kasbonLama: sisaKasbon,
-        kasbonKantor: 0,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
-
-      transaction.update(inputRef, {
-        status: 'finalized',
-        finalizedAt: serverTimestamp(),
-        finalizedRecordId: inputId
-      });
-    });
+    const workerLabel = await store.finalize(inputId);
     return { success: true, workerLabel };
   } catch (err) {
     console.error('finalizePendingInput error:', err);
@@ -938,7 +790,9 @@ function getDisplayedPayrollRecords() {
   });
 }
 
-function setBulkPayslipButtonState({ working = false, current = 0, total = 0 } = {}) {
+let bulkPayslipBusy = false;
+function setBulkPayslipButtonState({ working = bulkPayslipBusy, current = 0, total = 0 } = {}) {
+  bulkPayslipBusy = working;
   const button = $('downloadAllPayslipsBtn');
   const label = $('downloadAllPayslipsText');
   if (!button || !label) return;
@@ -948,7 +802,9 @@ function setBulkPayslipButtonState({ working = false, current = 0, total = 0 } =
   button.title = count ? `Download ${count} displayed payslip${count === 1 ? '' : 's'} as a ZIP file` : 'No payslips match the current filters';
 }
 
-function setExportExcelButtonState({ working = false } = {}) {
+let exportExcelBusy = false;
+function setExportExcelButtonState({ working = exportExcelBusy } = {}) {
+  exportExcelBusy = working;
   const button = $('exportExcelBtn');
   const label = $('exportExcelText');
   if (!button || !label) return;
@@ -994,19 +850,20 @@ async function getBulkPayslipRenderer() {
 }
 
 async function downloadAllPayslips() {
+  if (!state.isOwner || bulkPayslipBusy) return;
   const records = getDisplayedPayrollRecords();
   if (!records.length) { toast('No payslips match the current filters.', 'error'); setBulkPayslipButtonState(); return; }
-  if (typeof window.JSZip !== 'function') { toast('ZIP library failed to load. Check your connection and try again.', 'error', 6000); return; }
 
   const button = $('downloadAllPayslipsBtn');
   const errors = [];
   const rootName = `Payslips_${zipPeriodLabel(records)}`;
-  const zip = new window.JSZip();
-  const rootFolder = zip.folder(rootName);
   const usedNames = new Set();
   let renderer;
   setBulkPayslipButtonState({ working: true, current: 0, total: records.length });
   try {
+    const JSZip = await loadExportLibrary('JSZip');
+    const zip = new JSZip();
+    const rootFolder = zip.folder(rootName);
     renderer = await getBulkPayslipRenderer();
     for (let index = 0; index < records.length; index += 1) {
       const record = records[index];
@@ -1043,7 +900,7 @@ async function downloadAllPayslips() {
   } finally {
     renderer?.remove();
     if (button) button.disabled = false;
-    setBulkPayslipButtonState();
+    setBulkPayslipButtonState({ working: false });
   }
 }
 
@@ -1072,10 +929,10 @@ function formatExcelSheetColumns(ws, headers, rows, currencyColIndices = []) {
   }
 }
 
-function exportPayrollToExcel() {
+async function exportPayrollToExcel() {
+  if (!state.isOwner || exportExcelBusy) return;
   const records = getDisplayedPayrollRecords();
   if (!records.length) { toast('No records match the current filters.', 'error'); setExportExcelButtonState(); return; }
-  if (typeof window.XLSX?.utils?.book_new !== 'function') { toast('Excel library failed to load. Check your connection and try again.', 'error', 6000); return; }
 
   setExportExcelButtonState({ working: true });
   try {
@@ -1184,6 +1041,7 @@ function exportPayrollToExcel() {
       totals.kasbonKantor, totals.sisaKasbon, totals.totalWage, '', ''
     ]);
 
+    await loadExportLibrary('XLSX');
     const wb = window.XLSX.utils.book_new();
     const summaryWs = window.XLSX.utils.aoa_to_sheet([summaryHeaders, ...summaryRows]);
     formatExcelSheetColumns(summaryWs, summaryHeaders, summaryRows, [5, 6, 7, 8, 10, 11, 12, 13, 14, 15]);
@@ -1221,7 +1079,7 @@ function exportPayrollToExcel() {
     console.error('Excel export failed:', error);
     toast(error?.message || 'Could not export to Excel.', 'error');
   } finally {
-    setExportExcelButtonState();
+    setExportExcelButtonState({ working: false });
   }
 }
 
@@ -1817,7 +1675,9 @@ on($('ownerSection'), 'click', (event) => {
 /* ==========================================================================
    Worker Roster, Categories & Rules Section
    ========================================================================== */
-let editingWorkerRuleTarget = null;
+const editor = state.isOwner ? createEmployeeEditor({
+  state, store, wagesReady: () => payrollWagesLoaded, formatMoney, parseMoney, rupiah, formatRuleSummary, toast
+}) : null;
 
 function formatRuleSummary(rule) {
   if (rule.type === 'per_unit') return `${rupiah(rule.rate)} / unit`;
@@ -1856,6 +1716,7 @@ function renderCategoryRulesList() {
     del.type = 'button';
     del.className = 'shrink-0 rounded px-2 py-1 text-[10px] font-bold uppercase text-danger hover:bg-danger/15 disabled:opacity-50';
     del.textContent = 'Remove';
+    del.setAttribute('aria-label', 'Remove rule ' + rule.label);
     del.addEventListener('click', async () => {
       del.disabled = true;
       try {
@@ -1864,79 +1725,6 @@ function renderCategoryRulesList() {
           return { rules: cur.filter((r) => r.id !== rule.id) };
         });
         if (result.ok) toast(`Removed rule "${rule.label}" from ${cat}.`, 'success');
-      } finally {
-        del.disabled = false;
-      }
-    });
-    row.append(info, del);
-    frag.appendChild(row);
-  });
-  listEl.replaceChildren(frag);
-}
-
-function openWorkerRuleEditor(cat, name) {
-  editingWorkerRuleTarget = { cat, name };
-  const editor = $('workerRuleEditor');
-  if (!editor) return;
-  editor.classList.remove('hidden');
-  $('workerRuleTitle').textContent = `${name} (${cat})`;
-  const docData = state.rosterDocs[cat] || {};
-  const override = docData.workerRules?.[name] || {};
-  $('workerRuleInherit').checked = override.inheritCategoryRules !== false;
-  $('workerRuleIsLombok').checked = Boolean(override.isLombok);
-  $('workerRuleExcludeBase').checked = Boolean(override.excludeBaseSalary);
-  $('workerRuleExcludeInsentif').checked = Boolean(override.excludeInsentif);
-  renderWorkerRulesList();
-}
-
-function renderWorkerRulesList() {
-  const listEl = $('workerRulesList');
-  if (!listEl || !editingWorkerRuleTarget) return;
-  const { cat, name } = editingWorkerRuleTarget;
-  const docData = state.rosterDocs[cat] || {};
-  const personRules = Array.isArray(docData.workerRules?.[name]?.rules) ? docData.workerRules[name].rules.map(normalizeRule) : [];
-  if (personRules.length === 0) {
-    const empty = document.createElement('p');
-    empty.className = 'py-3 text-center text-xs italic text-dim';
-    empty.textContent = 'No person-specific rules added.';
-    listEl.replaceChildren(empty);
-    return;
-  }
-  const frag = document.createDocumentFragment();
-  personRules.forEach((rule) => {
-    const row = document.createElement('div');
-    row.className = 'flex items-center justify-between gap-2 py-2';
-    const info = document.createElement('div');
-    info.className = 'min-w-0';
-    const title = document.createElement('p');
-    title.className = 'truncate text-xs font-semibold text-fg';
-    title.textContent = rule.label;
-    const sub = document.createElement('p');
-    sub.className = 'text-[10px] text-muted';
-    sub.textContent = `${formatRuleSummary(rule)}${rule.combineGroup ? ` · Group: ${rule.combineGroup}` : ''}`;
-    info.append(title, sub);
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'shrink-0 rounded px-2 py-1 text-[10px] font-bold uppercase text-danger hover:bg-danger/15 disabled:opacity-50';
-    del.textContent = 'Remove';
-    del.addEventListener('click', async () => {
-      del.disabled = true;
-      try {
-        const result = await saveRosterDoc(cat, (existing) => {
-          const prevWorkerRules = existing.workerRules || {};
-          const prevOverride = prevWorkerRules[name] || {};
-          const cur = Array.isArray(prevOverride.rules) ? prevOverride.rules.map(normalizeRule) : [];
-          return {
-            workerRules: {
-              ...prevWorkerRules,
-              [name]: { ...prevOverride, rules: cur.filter((r) => r.id !== rule.id) }
-            }
-          };
-        });
-        if (result.ok) {
-          toast(`Removed rule "${rule.label}" for ${name}.`, 'success');
-          renderWorkerRulesList();
-        }
       } finally {
         del.disabled = false;
       }
@@ -1987,12 +1775,12 @@ function renderRosterList() {
 
       const actions = document.createElement('div');
       actions.className = 'flex shrink-0 items-center gap-1';
-      const rulesBtn = document.createElement('button');
-      rulesBtn.type = 'button';
-      rulesBtn.className = 'worker-rules-btn rounded-lg border border-warn/40 bg-warn/10 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-warn hover:bg-warn/20';
-      rulesBtn.dataset.cat = cat;
-      rulesBtn.dataset.name = name;
-      rulesBtn.textContent = 'Rules';
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'edit-worker-btn rounded-lg border border-brand/40 bg-brand/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-brand hover:bg-brand/20';
+      editBtn.dataset.cat = cat;
+      editBtn.dataset.name = name;
+      editBtn.textContent = 'Edit';
 
       const removeBtn = document.createElement('button');
       removeBtn.type = 'button';
@@ -2000,9 +1788,10 @@ function renderRosterList() {
       removeBtn.dataset.cat = cat;
       removeBtn.dataset.name = name;
       removeBtn.title = 'Remove employee';
+      removeBtn.setAttribute('aria-label', 'Remove ' + name + ' from ' + cat);
       removeBtn.innerHTML = '<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
 
-      actions.append(rulesBtn, removeBtn);
+      actions.append(editBtn, removeBtn);
       item.append(info, actions);
       frag.appendChild(item);
     });
@@ -2019,8 +1808,8 @@ function renderRosterList() {
 on($('rosterCategoryFilter'), 'change', renderRosterList);
 on($('ruleCategorySelect'), 'change', renderCategoryRulesList);
 $('rosterListContainer')?.addEventListener('click', (e) => {
-  const rulesBtn = e.target.closest('.worker-rules-btn');
-  if (rulesBtn) { openWorkerRuleEditor(rulesBtn.dataset.cat, rulesBtn.dataset.name); return; }
+  const editBtn = e.target.closest('.edit-worker-btn');
+  if (editBtn) { editor?.open(editBtn.dataset.cat, editBtn.dataset.name); return; }
   const btn = e.target.closest('.remove-worker-btn');
   if (btn) removeWorkerFromRoster(btn.dataset.cat, btn.dataset.name);
 });
@@ -2053,6 +1842,12 @@ async function saveRosterDoc(cat, updater, { mode = 'update' } = {}) {
         workerRules: patch.workerRules !== undefined ? patch.workerRules : (existing.workerRules || {}),
         updatedAt: serverTimestamp()
       };
+      await store.checkRosterChange(transaction, existing, payload);
+      const additions = payload.workers.filter(name => !existing.workers.includes(name));
+      if (additions.length) {
+        const mark = await store.checkNames(transaction, additions);
+        mark();
+      }
       transaction.set(docRef, payload);
       return payload;
     });
@@ -2105,16 +1900,20 @@ if (state.isOwner) {
     const cat = $('ruleCategorySelect')?.value;
     if (!cat) return;
     const count = (state.roster[cat] || []).length;
-    if (!confirm(`Delete category "${cat}"${count ? ` (${count} worker(s) in it)` : ''}? Existing historical payroll records are kept.`)) return;
+    if (count) { toast('Move or remove employees before deleting a category.', 'error'); return; }
     const btn = $('deleteCategoryBtn');
     if (btn) btn.disabled = true;
     try {
-      await deleteDoc(doc(db, 'worker_roster', cat));
-      if (editingWorkerRuleTarget?.cat === cat) {
-        editingWorkerRuleTarget = null;
-        $('workerRuleEditor')?.classList.add('hidden');
-      }
-      toast(`Category "${cat}" deleted.`, 'success');
+      const references = await firestore.getDocsFromServer(query(collection(db, 'roles'), where('allowedCategories', 'array-contains', cat)));
+      const admins = references.docs.filter(row => row.data().role === 'admin')
+        .map(row => row.data().displayName || row.data().email || row.id);
+      const reminder = admins.length
+        ? '\n\nAssigned to ' + admins.join(', ') + '. Remove this assignment in Team. Recreating the category can restore their access.'
+        : '';
+      if (!confirm('Delete category "' + cat + '"? Historical payroll records are kept.' + reminder)) return;
+      await store.deleteEmptyCategory(cat);
+      editor?.closeIfEditing(cat);
+      toast(`Category "${cat}" deleted.` + (admins.length ? ' Review obsolete assignments in Team.' : ''), 'success', 6000);
     } catch (err) {
       console.error('deleteCategoryBtn error:', err);
       toast(
@@ -2136,7 +1935,9 @@ if (state.isOwner) {
     const type = $('catRuleType').value;
     const rate = Number($('catRuleRate').value || 0);
     const combineGroup = $('catRuleCombineGroup').value.trim();
-    if (!cat || !label) { toast('Select a category and enter a rule label.', 'error'); return; }
+    if (!cat) { $('ruleCategorySelect').focus(); toast('Select a category.', 'error'); return; }
+    if (!label) { $('catRuleLabel').focus(); toast('Enter a category rule label.', 'error'); return; }
+    if (!e.currentTarget.reportValidity()) return;
     const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
     try {
@@ -2149,131 +1950,6 @@ if (state.isOwner) {
       if (!result.ok) return;
       e.target.reset();
       toast(`Rule added to ${cat}.`, 'success');
-    } finally {
-      if (submitBtn) submitBtn.disabled = false;
-    }
-  });
-
-  $('seedStarterRulesBtn')?.addEventListener('click', async () => {
-    if (!confirm('Seed starter categories, workers, and rules into Firebase? Existing categories will have their missing rules/workers merged.')) return;
-    const btn = $('seedStarterRulesBtn');
-    if (btn) btn.disabled = true;
-    try {
-      for (const preset of STARTER_CATEGORIES_PRESET) {
-        const docRef = doc(db, 'worker_roster', preset.category);
-        await runTransaction(db, async (transaction) => {
-          const snap = await transaction.get(docRef);
-          const existing = snap.exists() ? snap.data() : null;
-          const mergedWorkers = [...new Set([...(existing?.workers || []), ...preset.workers])];
-          const mergedRules = existing?.rules?.length ? existing.rules : preset.rules;
-          const mergedWorkerRules = { ...preset.workerRules, ...(existing?.workerRules || {}) };
-          transaction.set(docRef, {
-            category: preset.category,
-            workers: mergedWorkers,
-            rules: mergedRules,
-            workerRules: mergedWorkerRules,
-            updatedAt: serverTimestamp()
-          });
-        });
-      }
-      toast('Starter categories & rules saved to Firebase.', 'success');
-    } catch (err) {
-      console.error('seedStarterRulesBtn error:', err);
-      toast(
-        err?.code === 'permission-denied'
-          ? 'Permission denied. Only the owner can seed starter categories.'
-          : err?.message || 'Failed to seed starter categories.',
-        'error',
-        5000
-      );
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  });
-
-  $('closeWorkerRuleEditorBtn')?.addEventListener('click', () => {
-    editingWorkerRuleTarget = null;
-    $('workerRuleEditor')?.classList.add('hidden');
-  });
-
-  $('saveWorkerRuleFlagsBtn')?.addEventListener('click', async () => {
-    if (!editingWorkerRuleTarget) return;
-    const { cat, name } = editingWorkerRuleTarget;
-    const btn = $('saveWorkerRuleFlagsBtn');
-    const inheritCategoryRules = $('workerRuleInherit').checked;
-    const isLombok = $('workerRuleIsLombok').checked;
-    const excludeBaseSalary = $('workerRuleExcludeBase').checked;
-    const excludeInsentif = $('workerRuleExcludeInsentif').checked;
-    if (btn) btn.disabled = true;
-    try {
-      const result = await saveRosterDoc(cat, (existing) => {
-        const workers = Array.isArray(existing.workers) ? existing.workers : [];
-        if (!workers.includes(name)) {
-          const err = new Error(`Worker "${name}" is no longer in "${cat}". Refresh and try again.`);
-          err.code = 'worker-not-found';
-          throw err;
-        }
-        const prevWorkerRules = existing.workerRules || {};
-        const prevOverride = prevWorkerRules[name] || {};
-        const nextOverride = {
-          ...prevOverride,
-          inheritCategoryRules,
-          isLombok,
-          excludeBaseSalary,
-          excludeInsentif,
-          excludeKerajinan: isLombok,
-          rules: Array.isArray(prevOverride.rules) ? prevOverride.rules : []
-        };
-        return { workerRules: { ...prevWorkerRules, [name]: nextOverride } };
-      });
-      if (!result.ok) return;
-      toast(`Saved person rules for ${name}.`, 'success');
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  });
-
-  $('addWorkerRuleForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!editingWorkerRuleTarget) return;
-    const { cat, name } = editingWorkerRuleTarget;
-    const label = $('workerRuleLabel').value.trim();
-    const type = $('workerRuleType').value;
-    const rate = Number($('workerRuleRate').value || 0);
-    const combineGroup = $('workerRuleCombineGroup').value.trim();
-    if (!label) { toast('Enter a rule label.', 'error'); return; }
-    const fallbackInherit = $('workerRuleInherit').checked;
-    const fallbackLombok = $('workerRuleIsLombok').checked;
-    const fallbackExcludeBase = $('workerRuleExcludeBase').checked;
-    const fallbackExcludeInsentif = $('workerRuleExcludeInsentif').checked;
-    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
-    if (submitBtn) submitBtn.disabled = true;
-    try {
-      const result = await saveRosterDoc(cat, (existing) => {
-        const workers = Array.isArray(existing.workers) ? existing.workers : [];
-        if (!workers.includes(name)) {
-          const err = new Error(`Worker "${name}" is no longer in "${cat}". Refresh and try again.`);
-          err.code = 'worker-not-found';
-          throw err;
-        }
-        const prevWorkerRules = existing.workerRules || {};
-        const prevOverride = prevWorkerRules[name] || {
-          inheritCategoryRules: fallbackInherit,
-          isLombok: fallbackLombok,
-          excludeBaseSalary: fallbackExcludeBase,
-          excludeInsentif: fallbackExcludeInsentif,
-          rules: []
-        };
-        const existingRules = Array.isArray(prevOverride.rules) ? prevOverride.rules : [];
-        let id = slugifyRuleId(label);
-        if (existingRules.some((r) => r.id === id)) id = `${id}_${Date.now().toString(36).slice(-3)}`;
-        const nextOverride = { ...prevOverride, rules: [...existingRules, normalizeRule({ id, label, inputLabel: label, type, rate, combineGroup })] };
-        return { workerRules: { ...prevWorkerRules, [name]: nextOverride } };
-      });
-      if (!result.ok) return;
-      e.target.reset();
-      renderWorkerRulesList();
-      toast(`Added rule for ${name}.`, 'success');
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
@@ -2305,6 +1981,7 @@ if (state.isOwner) {
       if (submitBtn) submitBtn.disabled = false;
     }
   });
+
 }
 async function removeWorkerFromRoster(cat, name) {
   if (!confirm(`Remove "${name}" from the ${cat} roster?`)) return;
@@ -2315,10 +1992,7 @@ async function removeWorkerFromRoster(cat, name) {
     return { workers, workerRules: nextWorkerRules };
   });
   if (!result.ok) return;
-  if (editingWorkerRuleTarget?.cat === cat && editingWorkerRuleTarget?.name === name) {
-    editingWorkerRuleTarget = null;
-    $('workerRuleEditor')?.classList.add('hidden');
-  }
+  editor?.closeIfEditing(cat, name);
   toast(`Removed ${name}.`, 'success');
 }
 
@@ -2328,8 +2002,10 @@ async function removeWorkerFromRoster(cat, name) {
 (function init() {
   const preType = params.get('type');
   if (preType && getAvailableCategories().includes(preType)) { workerTypeSelect.value = preType; workerTypeSelect.disabled = true; workerTypeSelect.dataset.locked = 'true'; }
-  updateWorkerOptions(); updateSettingsWorkerDropdown(); renderDynamicInputs(); populateLombokWorkerDropdown(); renderLombokDynamicInputs();
+  updateWorkerOptions(); renderDynamicInputs(); populateLombokWorkerDropdown(); renderLombokDynamicInputs();
 
+  on($('recordMonth'), 'change', renderDynamicInputs);
+  on($('lombokRecordMonth'), 'change', renderLombokDynamicInputs);
   workerSelect.addEventListener('change', () => { 
     $('kasbonKantorInput').value = '0'; 
     renderDynamicInputs(); 
@@ -2349,7 +2025,8 @@ async function removeWorkerFromRoster(cat, name) {
     $('lombokWorker')?.addEventListener('change', () => { 
       lombokFormDirty = false;
       renderLombokDynamicInputs(); 
-      const cfg = state.wages[$('lombokWorker').value] || {}; 
+      const cfg = state.wages[$('lombokWorker').value] || {};
+      lombokOriginal = payrollWagesLoaded ? editValues(cfg) : null;
       $('lombokUangMakanInput').value = formatMoney(cfg.uangMakan || 0);
       $('lombokInsentifInput').value = formatMoney(cfg.insentif || 0);
       $('lombokKasbonLamaInput').value = formatMoney(cfg.kasbonLama || 0);

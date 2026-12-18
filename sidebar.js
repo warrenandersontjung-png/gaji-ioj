@@ -3,7 +3,6 @@ const ownerLinks = [
   { id: 'table', label: 'Payroll table', sectionId: 'ownerSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 5v14m6-14v14"/></svg>' },
   { id: 'enter', label: 'Enter payroll', sectionId: 'adminFormSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-7-7h14"/></svg>' },
   { id: 'lombok', label: 'Lombok workers', sectionId: 'lombokFormSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9l8-5 8 5v10M9 19v-6h6v6"/></svg>' },
-  { id: 'wages', label: 'Wage and loan settings', sectionId: 'gajiPokokSettingsSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18m6-14H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6"/></svg>' },
   { id: 'roster', label: 'Worker roster', sectionId: 'workerRosterSection', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0m3-11v6m-3-3h6"/></svg>' },
   { id: 'team', label: 'Team', href: 'team.html#team', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19a6 6 0 0 1 12 0m2-10a3 3 0 0 1 0 6m1 2a5 5 0 0 1 3 4"/></svg>' }
 ];
@@ -121,11 +120,15 @@ export function initializeSidebar({ role, displayName, currentSection }) {
   };
   const setDrawerOpen = (open) => {
     if (open && mobileViewport.matches) resetDesktopCollapse();
+    const shouldHideSidebar = mobileViewport.matches && !open;
+    if (shouldHideSidebar && sidebar.contains(document.activeElement)) {
+      menuButton.focus();
+    }
     sidebar.classList.toggle('is-open', open);
     overlay.classList.toggle('is-visible', open);
     overlay.setAttribute('aria-hidden', String(!open));
     menuButton.setAttribute('aria-expanded', String(open));
-    sidebar.setAttribute('aria-hidden', String(mobileViewport.matches && !open));
+    sidebar.setAttribute('aria-hidden', String(shouldHideSidebar));
     document.body.classList.toggle('portal-drawer-open', open && mobileViewport.matches);
     if (mobileViewport.matches) setCollapseButtonExpanded(open);
   };

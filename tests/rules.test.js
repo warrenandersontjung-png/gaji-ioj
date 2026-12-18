@@ -16,7 +16,7 @@ import {
   query,
   where,
   getDocs,
-  Timestamp
+  Timestamp, writeBatch, serverTimestamp
 } from 'firebase/firestore';
 
 const PROJECT_ID = 'payroll-tracker-55409';
@@ -34,7 +34,7 @@ let testEnv;
 
 function validInputPayload(overrides = {}) {
   return {
-    workerName: 'Tri Maharani',
+    workerName: 'Test Worker 1',
     workerType: ALLOWED_CAT,
     recordMonth: '2026-10',
     hasKerajinanBonus: true,
@@ -42,7 +42,7 @@ function validInputPayload(overrides = {}) {
     metrics: { insentifOverride: 100000 },
     status: 'pending',
     submittedByUid: ADMIN_UID,
-    submittedByName: 'Christy',
+    submittedByName: 'Test Admin',
     timestamp: Timestamp.now(),
     ...overrides
   };
@@ -50,7 +50,7 @@ function validInputPayload(overrides = {}) {
 
 function validRecordPayload(overrides = {}) {
   return {
-    workerName: 'Tri Maharani',
+    workerName: 'Test Worker 1',
     workerType: ALLOWED_CAT,
     recordMonth: '2026-10',
     defaultGajiPokok: 2000000,
@@ -62,7 +62,7 @@ function validRecordPayload(overrides = {}) {
     kasbonKantor: 0,
     isLombok: false,
     metrics: { unitCount: 5 },
-    submittedBy: 'Thusen',
+    submittedBy: 'Test Owner',
     timestamp: Timestamp.now(),
     ...overrides
   };
@@ -89,7 +89,7 @@ test.beforeEach(async () => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'roles', OWNER_UID), {
       role: 'owner',
-      displayName: 'Thusen'
+      displayName: 'Test Owner'
     });
     await setDoc(doc(db, 'roles', OTHER_OWNER_UID), {
       role: 'owner',
@@ -97,12 +97,12 @@ test.beforeEach(async () => {
     });
     await setDoc(doc(db, 'roles', ADMIN_UID), {
       role: 'admin',
-      displayName: 'Christy',
+      displayName: 'Test Admin',
       allowedCategories: [ALLOWED_CAT]
     });
     await setDoc(doc(db, 'roles', OTHER_ADMIN_UID), {
       role: 'admin',
-      displayName: 'Ayu',
+      displayName: 'Other Admin',
       allowedCategories: [OTHER_CAT]
     });
     await setDoc(doc(db, 'roles', NO_CATS_ADMIN_UID), {
@@ -112,14 +112,14 @@ test.beforeEach(async () => {
 
     await setDoc(doc(db, 'worker_roster', ALLOWED_CAT), {
       category: ALLOWED_CAT,
-      workers: ['Tri Maharani']
+      workers: ['Test Worker 1']
     });
     await setDoc(doc(db, 'worker_roster', OTHER_CAT), {
       category: OTHER_CAT,
-      workers: ['Widya Nurliza']
+      workers: ['Test Worker 2']
     });
-    await setDoc(doc(db, 'default_wages', 'Tri Maharani'), {
-      workerName: 'Tri Maharani',
+    await setDoc(doc(db, 'default_wages', 'Test Worker 1'), {
+      workerName: 'Test Worker 1',
       defaultGajiPokok: 2000000,
       uangMakan: 500000,
       insentif: 250000,
@@ -127,7 +127,7 @@ test.beforeEach(async () => {
       potonganKasbon: 50000,
       kasbonKantor: 0
     });
-    await setDoc(doc(db, 'payroll_records', 'Tri Maharani__2026-09'), validRecordPayload({
+    await setDoc(doc(db, 'payroll_records', 'Test Worker 1__2026-09'), validRecordPayload({
       recordMonth: '2026-09'
     }));
   });
@@ -136,31 +136,31 @@ test.beforeEach(async () => {
 test('anonymous user cannot read or write any collection', async () => {
   const db = testEnv.unauthenticatedContext().firestore();
   await assertFails(getDoc(doc(db, 'worker_roster', ALLOWED_CAT)));
-  await assertFails(getDoc(doc(db, 'default_wages', 'Tri Maharani')));
-  await assertFails(getDoc(doc(db, 'payroll_records', 'Tri Maharani__2026-09')));
-  await assertFails(getDoc(doc(db, 'payroll_inputs', 'Tri Maharani__2026-10')));
+  await assertFails(getDoc(doc(db, 'default_wages', 'Test Worker 1')));
+  await assertFails(getDoc(doc(db, 'payroll_records', 'Test Worker 1__2026-09')));
+  await assertFails(getDoc(doc(db, 'payroll_inputs', 'Test Worker 1__2026-10')));
   await assertFails(getDoc(doc(db, 'roles', OWNER_UID)));
-  await assertFails(setDoc(doc(db, 'payroll_inputs', 'Tri Maharani__2026-10'), validInputPayload()));
+  await assertFails(setDoc(doc(db, 'payroll_inputs', 'Test Worker 1__2026-10'), validInputPayload()));
 });
 
 test('signed-in user with no role doc cannot read anything', async () => {
   const db = testEnv.authenticatedContext(NOROLE_UID).firestore();
   await assertFails(getDoc(doc(db, 'worker_roster', ALLOWED_CAT)));
-  await assertFails(getDoc(doc(db, 'default_wages', 'Tri Maharani')));
-  await assertFails(getDoc(doc(db, 'payroll_records', 'Tri Maharani__2026-09')));
-  await assertFails(getDoc(doc(db, 'payroll_inputs', 'Tri Maharani__2026-10')));
+  await assertFails(getDoc(doc(db, 'default_wages', 'Test Worker 1')));
+  await assertFails(getDoc(doc(db, 'payroll_records', 'Test Worker 1__2026-09')));
+  await assertFails(getDoc(doc(db, 'payroll_inputs', 'Test Worker 1__2026-10')));
   await assertFails(getDoc(doc(db, 'roles', OWNER_UID)));
 });
 
 test('admin cannot read or write default_wages, payroll_records, or write worker_roster', async () => {
   const db = testEnv.authenticatedContext(ADMIN_UID).firestore();
-  await assertFails(getDoc(doc(db, 'default_wages', 'Tri Maharani')));
-  await assertFails(getDoc(doc(db, 'payroll_records', 'Tri Maharani__2026-09')));
-  await assertFails(setDoc(doc(db, 'default_wages', 'Tri Maharani'), { kasbonLama: 0 }));
-  await assertFails(setDoc(doc(db, 'payroll_records', 'Tri Maharani__2026-10'), validRecordPayload()));
+  await assertFails(getDoc(doc(db, 'default_wages', 'Test Worker 1')));
+  await assertFails(getDoc(doc(db, 'payroll_records', 'Test Worker 1__2026-09')));
+  await assertFails(setDoc(doc(db, 'default_wages', 'Test Worker 1'), { kasbonLama: 0 }));
+  await assertFails(setDoc(doc(db, 'payroll_records', 'Test Worker 1__2026-10'), validRecordPayload()));
   await assertFails(setDoc(doc(db, 'worker_roster', ALLOWED_CAT), {
     category: ALLOWED_CAT,
-    workers: ['Tri Maharani', 'New Worker']
+    workers: ['Test Worker 1', 'New Worker']
   }));
   await assertFails(deleteDoc(doc(db, 'worker_roster', ALLOWED_CAT)));
 });
@@ -175,7 +175,7 @@ test('admin with no allowedCategories field is denied roster read and input crea
   const db = testEnv.authenticatedContext(NO_CATS_ADMIN_UID).firestore();
   await assertFails(getDoc(doc(db, 'worker_roster', ALLOWED_CAT)));
   await assertFails(setDoc(
-    doc(db, 'payroll_inputs', 'Tri Maharani__2026-10'),
+    doc(db, 'payroll_inputs', 'Test Worker 1__2026-10'),
     validInputPayload({ submittedByUid: NO_CATS_ADMIN_UID })
   ));
 });
@@ -183,25 +183,25 @@ test('admin with no allowedCategories field is denied roster read and input crea
 test('admin can get non-existent own-prefixed payroll_inputs doc but cannot get another admin existing input', async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(
-      doc(ctx.firestore(), 'payroll_inputs', 'Widya Nurliza__2026-10'),
+      doc(ctx.firestore(), 'payroll_inputs', 'Test Worker 2__2026-10'),
       validInputPayload({
-        workerName: 'Widya Nurliza',
+        workerName: 'Test Worker 2',
         workerType: OTHER_CAT,
         submittedByUid: OTHER_ADMIN_UID,
-        submittedByName: 'Ayu'
+        submittedByName: 'Other Admin'
       })
     );
   });
 
   const db = testEnv.authenticatedContext(ADMIN_UID).firestore();
-  await assertSucceeds(getDoc(doc(db, 'payroll_inputs', 'Tri Maharani__2026-10')));
-  await assertFails(getDoc(doc(db, 'payroll_inputs', 'Widya Nurliza__2026-10')));
+  await assertSucceeds(getDoc(doc(db, 'payroll_inputs', 'Test Worker 1__2026-10')));
+  await assertFails(getDoc(doc(db, 'payroll_inputs', 'Test Worker 2__2026-10')));
 });
 
 test('admin list query on payroll_inputs requires submittedByUid == own uid', async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(
-      doc(ctx.firestore(), 'payroll_inputs', 'Tri Maharani__2026-10'),
+      doc(ctx.firestore(), 'payroll_inputs', 'Test Worker 1__2026-10'),
       validInputPayload()
     );
   });
@@ -223,53 +223,46 @@ test('admin list query on payroll_inputs requires submittedByUid == own uid', as
 
 test('admin can create valid payroll_inputs in allowedCategories, and is denied for bad ID, wrong uid, finalized, or outside allowedCategories', async () => {
   const db = testEnv.authenticatedContext(ADMIN_UID).firestore();
-  await assertSucceeds(setDoc(
-    doc(db, 'payroll_inputs', 'Tri Maharani__2026-10'),
-    validInputPayload()
-  ));
-  await assertFails(setDoc(
-    doc(db, 'payroll_inputs', 'WRONG_ID'),
-    validInputPayload()
-  ));
-  await assertFails(setDoc(
-    doc(db, 'payroll_inputs', 'Mei Dhea__2026-10'),
-    validInputPayload({ workerName: 'Mei Dhea', submittedByUid: OTHER_ADMIN_UID })
-  ));
-  await assertFails(setDoc(
-    doc(db, 'payroll_inputs', 'Mei Dhea__2026-10'),
-    validInputPayload({ workerName: 'Mei Dhea', status: 'finalized' })
-  ));
-  await assertFails(setDoc(
-    doc(db, 'payroll_inputs', 'Widya Nurliza__2026-10'),
-    validInputPayload({ workerName: 'Widya Nurliza', workerType: OTHER_CAT })
-  ));
+  const submit = (inputId, data) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'payroll_activity', data.workerName), { inputId, updatedAt: serverTimestamp() });
+    batch.set(doc(db, 'payroll_inputs', inputId), data);
+    return batch.commit();
+  };
+  const id = 'Test Worker 1__2026-10';
+  await assertFails(submit('WRONG_ID', validInputPayload()));
+  await assertFails(submit(id, validInputPayload({ submittedByUid: OTHER_ADMIN_UID })));
+  await assertFails(submit(id, validInputPayload({ status: 'finalized' })));
+  await assertFails(submit('Test Worker 2__2026-10',
+    validInputPayload({ workerName: 'Test Worker 2', workerType: OTHER_CAT })));
+  await assertSucceeds(submit(id, validInputPayload()));
 });
 
 test('admin can update/delete own pending input, cannot change workerName/recordMonth, and cannot update/delete finalized input', async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await setDoc(doc(db, 'payroll_inputs', 'Tri Maharani__2026-10'), validInputPayload());
-    await setDoc(doc(db, 'payroll_inputs', 'Mei Dhea__2026-10'), validInputPayload({
-      workerName: 'Mei Dhea',
+    await setDoc(doc(db, 'payroll_inputs', 'Test Worker 1__2026-10'), validInputPayload());
+    await setDoc(doc(db, 'payroll_inputs', 'Test Worker 3__2026-10'), validInputPayload({
+      workerName: 'Test Worker 3',
       status: 'finalized'
     }));
   });
 
   const db = testEnv.authenticatedContext(ADMIN_UID).firestore();
-  await assertSucceeds(updateDoc(doc(db, 'payroll_inputs', 'Tri Maharani__2026-10'), {
+  await assertSucceeds(updateDoc(doc(db, 'payroll_inputs', 'Test Worker 1__2026-10'), {
     kasbonKantor: 50000
   }));
-  await assertFails(updateDoc(doc(db, 'payroll_inputs', 'Tri Maharani__2026-10'), {
+  await assertFails(updateDoc(doc(db, 'payroll_inputs', 'Test Worker 1__2026-10'), {
     workerName: 'Changed Name'
   }));
-  await assertFails(updateDoc(doc(db, 'payroll_inputs', 'Tri Maharani__2026-10'), {
+  await assertFails(updateDoc(doc(db, 'payroll_inputs', 'Test Worker 1__2026-10'), {
     recordMonth: '2026-11'
   }));
-  await assertFails(updateDoc(doc(db, 'payroll_inputs', 'Mei Dhea__2026-10'), {
+  await assertFails(updateDoc(doc(db, 'payroll_inputs', 'Test Worker 3__2026-10'), {
     kasbonKantor: 10000
   }));
-  await assertFails(deleteDoc(doc(db, 'payroll_inputs', 'Mei Dhea__2026-10')));
-  await assertSucceeds(deleteDoc(doc(db, 'payroll_inputs', 'Tri Maharani__2026-10')));
+  await assertFails(deleteDoc(doc(db, 'payroll_inputs', 'Test Worker 3__2026-10')));
+  await assertSucceeds(deleteDoc(doc(db, 'payroll_inputs', 'Test Worker 1__2026-10')));
 });
 
 test('admin cannot write to roles or read another user role doc', async () => {
@@ -286,8 +279,8 @@ test('admin cannot write to roles or read another user role doc', async () => {
 test('owner can read all collections and set default_wages with merge on non-existent worker', async () => {
   const db = testEnv.authenticatedContext(OWNER_UID).firestore();
   await assertSucceeds(getDoc(doc(db, 'worker_roster', ALLOWED_CAT)));
-  await assertSucceeds(getDoc(doc(db, 'default_wages', 'Tri Maharani')));
-  await assertSucceeds(getDoc(doc(db, 'payroll_records', 'Tri Maharani__2026-09')));
+  await assertSucceeds(getDoc(doc(db, 'default_wages', 'Test Worker 1')));
+  await assertSucceeds(getDoc(doc(db, 'payroll_records', 'Test Worker 1__2026-09')));
   await assertSucceeds(getDoc(doc(db, 'roles', ADMIN_UID)));
   await assertSucceeds(getDocs(collection(db, 'payroll_inputs')));
 
@@ -301,7 +294,7 @@ test('owner can read all collections and set default_wages with merge on non-exi
 test('owner payroll_records create/update/delete and worker_roster delete rules', async () => {
   const db = testEnv.authenticatedContext(OWNER_UID).firestore();
   await assertSucceeds(setDoc(
-    doc(db, 'payroll_records', 'Tri Maharani__2026-10'),
+    doc(db, 'payroll_records', 'Test Worker 1__2026-10'),
     validRecordPayload()
   ));
   await assertFails(setDoc(
@@ -309,16 +302,16 @@ test('owner payroll_records create/update/delete and worker_roster delete rules'
     validRecordPayload()
   ));
   await assertFails(setDoc(
-    doc(db, 'payroll_records', 'Mei Dhea__2026-10'),
-    validRecordPayload({ workerName: 'Mei Dhea', kasbonKantor: -10 })
+    doc(db, 'payroll_records', 'Test Worker 3__2026-10'),
+    validRecordPayload({ workerName: 'Test Worker 3', kasbonKantor: -10 })
   ));
   await assertFails(setDoc(
-    doc(db, 'payroll_records', 'Mei Dhea__2026-10'),
-    validRecordPayload({ workerName: 'Mei Dhea', extraField: 123 })
+    doc(db, 'payroll_records', 'Test Worker 3__2026-10'),
+    validRecordPayload({ workerName: 'Test Worker 3', extraField: 123 })
   ));
   await assertFails(setDoc(
-    doc(db, 'payroll_records', 'Mei Dhea__2026-10'),
-    validRecordPayload({ workerName: 'Mei Dhea', recordMonth: '2026-13' })
+    doc(db, 'payroll_records', 'Test Worker 3__2026-10'),
+    validRecordPayload({ workerName: 'Test Worker 3', recordMonth: '2026-13' })
   ));
   await assertSucceeds(deleteDoc(doc(db, 'worker_roster', ALLOWED_CAT)));
 });
@@ -354,13 +347,13 @@ test('owner can update legacy payroll_records lacking optional fields and contai
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await setDoc(doc(db, 'payroll_records', 'legacyAutoId1'), {
-      workerName: 'Richard Antonius',
+      workerName: 'Test Worker 4',
       workerType: 'Sales HPZ',
       recordMonth: '2026-09',
       hasKerajinanBonus: false,
       kasbonKantor: 0,
       metrics: { sales3Months: 15000000 },
-      submittedBy: 'Thusen',
+      submittedBy: 'Test Owner',
       timestamp: Timestamp.now()
     });
   });
@@ -372,13 +365,13 @@ test('owner can update legacy payroll_records lacking optional fields and contai
 
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'payroll_records', 'legacyAutoId2'), {
-      workerName: 'Iwan Pratama',
+      workerName: 'Test Worker 5',
       workerType: 'Sales HPZ',
       recordMonth: '2026-09',
       hasKerajinanBonus: false,
       kasbonKantor: 0,
       metrics: { sales3Months: 5000000 },
-      submittedBy: 'Thusen',
+      submittedBy: 'Test Owner',
       timestamp: Timestamp.now()
     });
   });
@@ -394,16 +387,56 @@ test('owner can update legacy payroll_records lacking optional fields and contai
     hasKerajinanBonus: false,
     kasbonKantor: 0,
     metrics: {},
-    submittedBy: 'Thusen',
+    submittedBy: 'Test Owner',
     timestamp: Timestamp.now()
   }));
   await assertFails(setDoc(doc(db, 'payroll_records', 'legacyAutoId1'), {
-    workerName: 'Richard Antonius',
+    workerName: 'Test Worker 4',
     workerType: 'Sales HPZ',
     hasKerajinanBonus: false,
     kasbonKantor: 0,
     metrics: {},
-    submittedBy: 'Thusen',
+    submittedBy: 'Test Owner',
     timestamp: Timestamp.now()
   }));
+});
+
+test('admin submissions require a matching activity marker and a regular roster member', async () => {
+  const db = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const owner = testEnv.authenticatedContext(OWNER_UID).firestore();
+  await updateDoc(doc(owner, 'worker_roster', ALLOWED_CAT), {
+    workers: ['Test Worker 1', 'Lombok'],
+    workerRules: { Lombok: { isLombok: true } }
+  });
+  await assertFails(setDoc(doc(db, 'payroll_inputs', 'Test Worker 1__2026-10'), validInputPayload()));
+  for (const workerName of ['Unknown', 'Lombok']) {
+    const inputId = workerName + '__2026-10';
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'payroll_activity', workerName), { inputId, updatedAt: serverTimestamp() });
+    batch.set(doc(db, 'payroll_inputs', inputId), validInputPayload({ workerName }));
+    await assertFails(batch.commit());
+  }
+});
+
+test('invalid wage migration rolls back every roster and wage write', async () => {
+  const db = testEnv.authenticatedContext(OWNER_UID).firestore();
+  const roster = doc(db, 'worker_roster', ALLOWED_CAT);
+  const oldWage = doc(db, 'default_wages', 'Test Worker 1');
+  const destination = doc(db, 'default_wages', 'Renamed');
+  const batch = writeBatch(db);
+  batch.update(roster, { workers: ['Renamed'] });
+  batch.set(destination, { workerName: 'Wrong Name', workerType: ALLOWED_CAT, kasbonLama: 100 });
+  batch.delete(oldWage);
+  await assertFails(batch.commit());
+  assert.deepEqual((await getDoc(roster)).data().workers, ['Test Worker 1']);
+  assert.equal((await getDoc(oldWage)).exists(), true);
+  assert.equal((await getDoc(destination)).exists(), false);
+});
+
+test('payroll record identity cannot be changed by an in-place update', async () => {
+  const db = testEnv.authenticatedContext(OWNER_UID).firestore();
+  const record = doc(db, 'payroll_records', 'Test Worker 1__2026-09');
+  await assertFails(updateDoc(record, { workerName: 'Renamed' }));
+  await assertFails(updateDoc(record, { workerType: OTHER_CAT }));
+  await assertFails(updateDoc(record, { recordMonth: '2026-12' }));
 });

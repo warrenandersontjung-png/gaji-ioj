@@ -247,6 +247,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 /* ==========================================================================
    Tactile Liquid Glass Buttons
    ========================================================================== */
+.btn.hidden { display: none; }
+[aria-invalid="true"].field { border-color: rgb(var(--c-danger)); }
+
 .btn {
   display: inline-flex;
   align-items: center;

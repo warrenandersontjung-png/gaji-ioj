@@ -1,3 +1,6 @@
+import { changeAdmin } from '../team-access.js';
+import * as firestore from 'firebase/firestore';
+import { payrollStore, editValues } from '../payroll-transactions.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -96,7 +99,7 @@ async function createFixture() {
     });
     await setDoc(doc(db, 'worker_roster', 'Gudang'), {
       category: 'Gudang',
-      workers: [WAGE_WORKER]
+      workers: [WAGE_WORKER, NO_WAGE_WORKER]
     });
     await setDoc(doc(db, 'worker_roster', 'Driver'), {
       category: 'Driver',
@@ -116,7 +119,7 @@ async function createAdmin({ email = `admin-${randomUUID()}@example.test`, displ
   try {
     const credential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
     newUser = credential.user;
-    await setDoc(doc(fixture.owner.db, 'roles', newUser.uid), {
+    await changeAdmin(fixture.owner.db, firestore, newUser.uid, null, {
       role: 'admin',
       displayName,
       email,
@@ -176,6 +179,7 @@ async function submitAdminInput(db, { workerName, workerType, admin }) {
       error.code = 'duplicate-input';
       throw error;
     }
+    transaction.set(doc(db, 'payroll_activity', workerName), { inputId, updatedAt: serverTimestamp() });
     transaction.set(inputRef, makeInputPayload({
       workerName,
       workerType,
@@ -187,60 +191,8 @@ async function submitAdminInput(db, { workerName, workerType, admin }) {
   return `${workerName}__${TEST_MONTH}`;
 }
 
-async function finalizePendingInput(db, inputId) {
-  await runTransaction(db, async (transaction) => {
-    const inputRef = doc(db, 'payroll_inputs', inputId);
-    const inputSnap = await transaction.get(inputRef);
-    if (!inputSnap.exists() || inputSnap.data().status !== 'pending') {
-      const error = new Error('INPUT_NOT_PENDING');
-      error.code = 'input-not-pending';
-      throw error;
-    }
-
-    const inputData = inputSnap.data();
-    const recordRef = doc(db, 'payroll_records', inputId);
-    const wageRef = doc(db, 'default_wages', inputData.workerName);
-    const recordSnap = await transaction.get(recordRef);
-    const wageSnap = await transaction.get(wageRef);
-    if (recordSnap.exists()) {
-      const error = new Error('DUPLICATE_RECORD');
-      error.code = 'duplicate-record';
-      throw error;
-    }
-
-    const cfg = wageSnap.exists() ? wageSnap.data() : {};
-    const kasbonLama = cfg.kasbonLama || 0;
-    const setting = cfg.potonganKasbon || 0;
-    const potongan = kasbonLama > 0 && setting > 0 ? Math.min(setting, kasbonLama) : 0;
-    const sisaKasbon = Math.max(0, kasbonLama - potongan);
-
-    transaction.set(recordRef, {
-      workerName: inputData.workerName,
-      workerType: inputData.workerType,
-      recordMonth: inputData.recordMonth,
-      hasKerajinanBonus: Boolean(inputData.hasKerajinanBonus),
-      isLombok: false,
-      kasbonKantor: Number(inputData.kasbonKantor) || 0,
-      potonganKasbon: potongan,
-      kasbonLama,
-      defaultGajiPokok: cfg.defaultGajiPokok || 0,
-      uangMakan: cfg.uangMakan || 0,
-      insentif: cfg.insentif || 0,
-      metrics: inputData.metrics || {},
-      submittedBy: inputData.submittedByName || 'Admin',
-      timestamp: serverTimestamp()
-    });
-    transaction.set(wageRef, {
-      kasbonLama: sisaKasbon,
-      kasbonKantor: 0,
-      updatedAt: serverTimestamp()
-    }, { merge: true });
-    transaction.update(inputRef, {
-      status: 'finalized',
-      finalizedAt: serverTimestamp(),
-      finalizedRecordId: inputId
-    });
-  });
+function finalizePendingInput(db, id) {
+  return payrollStore(db, firestore).finalize(id);
 }
 
 async function deletePayrollRecord(db, recordId, workerName) {
@@ -455,4 +407,130 @@ test('Owner finalize and delete: loan is deducted/restored and missing wage conf
     finalizePendingInput(fixture.owner.db, noWageInputId),
     (error) => error.code === 'input-not-pending'
   );
+});
+
+function employeeEdit(overrides = {}) {
+  return {
+    cat: 'Gudang', name: WAGE_WORKER, newCat: 'Gudang', newName: WAGE_WORKER,
+    original: editValues({ defaultGajiPokok: 1000000, insentif: 300000, uangMakan: 200000,
+      kasbonLama: 100000, potonganKasbon: 40000 }), draft: {}, ...overrides
+  };
+}
+
+test('employee edit preserves a concurrent deduction and rejects a stale balance edit', async () => {
+  const db = fixture.owner.db;
+  const store = payrollStore(db, firestore);
+  const wage = doc(db, 'default_wages', WAGE_WORKER);
+  await updateDoc(wage, { kasbonLama: 60000 });
+  await store.editEmployee(employeeEdit({ draft: { insentif: 400000 } }));
+  assert.equal((await getDoc(wage)).data().kasbonLama, 60000);
+  await assert.rejects(store.editEmployee(employeeEdit({ draft: { kasbonLama: 200000 } })), /kasbonLama/);
+  assert.equal((await getDoc(wage)).data().insentif, 400000);
+});
+
+test('rename and move transfer wages and independent flags and block global collisions', async () => {
+  const db = fixture.owner.db;
+  const store = payrollStore(db, firestore);
+  await updateDoc(doc(db, 'worker_roster', 'Gudang'), { workerRules: { [WAGE_WORKER]: { excludeKerajinan: true } } });
+  await assert.rejects(store.editEmployee(employeeEdit({ newName: DRIVER_WORKER.toLowerCase() })), /already exists/);
+  const newName = 'New Worker';
+  await store.editEmployee(employeeEdit({ newName, newCat: 'Driver' }));
+  assert.equal((await getDoc(doc(db, 'default_wages', WAGE_WORKER))).exists(), false);
+  assert.equal((await getDoc(doc(db, 'default_wages', newName))).data().kasbonLama, 100000);
+  assert.equal((await getDoc(doc(db, 'worker_roster', 'Driver'))).data().workerRules[newName].excludeKerajinan, true);
+  assert.deepEqual((await getDoc(doc(db, 'worker_roster', 'Gudang'))).data().workers, [NO_WAGE_WORKER]);
+});
+
+test('pending inputs block moves and renames, standalone payroll history blocks renames', async () => {
+  const db = fixture.owner.db;
+  const store = payrollStore(db, firestore);
+  const admin = await createAdmin();
+  const client = await signInAdmin(admin);
+  const id = await submitAdminInput(client.db, { workerName: WAGE_WORKER, workerType: 'Gudang', admin });
+  const rename = () => store.editEmployee(employeeEdit({ newName: 'Another Name' }));
+  await assert.rejects(rename(), /Cannot rename/);
+  await assert.rejects(store.editEmployee(employeeEdit({ newCat: 'Driver' })), /pending/);
+  await store.finalize(id);
+  await deleteDoc(doc(db, 'payroll_inputs', id));
+  await assert.rejects(rename(), /Cannot rename/);
+});
+
+test('finalizer uses current eligibility and fixed rate, ignoring submitted identity and fixed value', async () => {
+  const db = fixture.owner.db;
+  const admin = await createAdmin();
+  const client = await signInAdmin(admin);
+  const id = await submitAdminInput(client.db, { workerName: WAGE_WORKER, workerType: 'Gudang', admin });
+  await updateDoc(doc(client.db, 'payroll_inputs', id), { metrics: { fixed: 999 }, submittedByName: 'Wrong' });
+  const roster = doc(db, 'worker_roster', 'Gudang');
+  await updateDoc(roster, { workerRules: { [WAGE_WORKER]: { isLombok: true } } });
+  await assert.rejects(finalizePendingInput(db, id), /eligibility/);
+  await updateDoc(roster, { workers: [] });
+  await assert.rejects(finalizePendingInput(db, id), /belongs/);
+  await updateDoc(roster, { workers: [WAGE_WORKER], workerRules: {}, rules: [{ id: 'fixed', type: 'fixed', rate: 100 }] });
+  await finalizePendingInput(db, id);
+  const record = (await getDoc(doc(db, 'payroll_records', id))).data();
+  assert.equal(record.metrics.fixed, 100);
+  assert.equal(record.submittedBy, admin.displayName);
+});
+
+test('simultaneous case-insensitive renames in separate categories cannot both commit', async () => {
+  const db = fixture.owner.db;
+  const store = payrollStore(db, firestore);
+  const results = await Promise.allSettled([
+    store.editEmployee(employeeEdit({ newName: 'Duplicate' })),
+    store.editEmployee(employeeEdit({ cat: 'Driver', newCat: 'Driver', name: DRIVER_WORKER,
+      newName: 'DUPLICATE', original: editValues() }))
+  ]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+  const rows = await getDocs(collection(db, 'worker_roster'));
+  const names = rows.docs.flatMap(row => row.data().workers);
+  assert.equal(names.filter(name => name.toLowerCase() === 'duplicate').length, 1);
+});
+
+test('Lombok transaction reads current loan settings and refuses a pending input', async () => {
+  const db = fixture.owner.db;
+  const store = payrollStore(db, firestore);
+  const admin = await createAdmin();
+  const client = await signInAdmin(admin);
+  const id = await submitAdminInput(client.db, { workerName: WAGE_WORKER, workerType: 'Gudang', admin });
+  await updateDoc(doc(db, 'worker_roster', 'Gudang'), { workerRules: { [WAGE_WORKER]: { isLombok: true } } });
+  const original = employeeEdit().original;
+  const submit = () => store.submitLombok({ workerName: WAGE_WORKER, month: TEST_MONTH, category: 'Gudang',
+    metrics: {}, original, draft: { kasbonLama: original.kasbonLama }, enteredKasbonKantor: 0, submittedBy: 'Owner' });
+  await assert.rejects(submit(), /pending/);
+  await deleteDoc(doc(db, 'payroll_inputs', id));
+  await updateDoc(doc(db, 'default_wages', WAGE_WORKER), { kasbonLama: 30000 });
+  await submit();
+  assert.equal((await getDoc(doc(db, 'payroll_records', id))).data().potonganKasbon, 30000);
+  assert.equal((await getDoc(doc(db, 'default_wages', WAGE_WORKER))).data().kasbonLama, 0);
+});
+
+test('Team prevents stale edits, stale removals, and assigning deleted categories', async () => {
+  const db = fixture.owner.db;
+  const admin = await createAdmin();
+  const ref = doc(db, 'roles', admin.uid);
+  const initial = (await getDoc(ref)).data();
+  const update = (previous, patch) => changeAdmin(db, firestore, admin.uid, previous, patch);
+  await update(initial, { displayName: 'New name', allowedCategories: ['Driver'] });
+  await assert.rejects(update(initial, { displayName: 'Stale', allowedCategories: ['Gudang'] }), /another session/);
+  await assert.rejects(update(initial, null), /another session/);
+  const current = (await getDoc(ref)).data();
+  assert.equal(current.displayName, 'New name');
+  await assert.rejects(update(current, { allowedCategories: ['Deleted'] }), /current category/);
+  await update(current, null);
+  assert.equal((await getDoc(ref)).exists(), false);
+});
+
+test('category deletion checks live membership and refuses missing categories', async () => {
+  const db = fixture.owner.db;
+  const store = payrollStore(db, firestore);
+  const ref = doc(db, 'worker_roster', 'Empty');
+  await setDoc(ref, { category: 'Empty', workers: [] });
+  await updateDoc(ref, { workers: ['New arrival'] });
+  await assert.rejects(store.deleteEmptyCategory('Empty'), /Move or remove/);
+  assert.deepEqual((await getDoc(ref)).data().workers, ['New arrival']);
+  await updateDoc(ref, { workers: [] });
+  await store.deleteEmptyCategory('Empty');
+  assert.equal((await getDoc(ref)).exists(), false);
+  await assert.rejects(store.deleteEmptyCategory('Empty'), /Cannot verify/);
 });

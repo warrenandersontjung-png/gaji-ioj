@@ -28,11 +28,13 @@ rules_version = '2';
 //       create: owner only, deterministic ID `${workerName}__${recordMonth}`
 //       update: owner only (legacy-compatible update validator)
 //       delete: owner only
+//   - roster_changes/names: owner-only revision for global roster name checks.
+//   - payroll_activity/{name}: owner reads, staff write with their new input.
 //   - payroll_inputs/{inputId}:
 //       get:    owner, or admin if doc does not exist (resource == null) or submittedByUid == request.auth.uid
 //       list:   owner, or admin if resource.data.submittedByUid == request.auth.uid
 //       create: owner, or admin in allowedCategories with deterministic ID,
-//               status == 'pending', submittedByUid == request.auth.uid
+//               regular roster membership, matching activity marker, pending status and own UID
 //       update: owner anything, or admin for own pending doc in allowedCategories
 //               with immutable workerName, workerType, recordMonth, submittedByUid, status == 'pending'
 //       delete: owner, or admin for own pending doc in allowedCategories
@@ -360,8 +362,38 @@ service cloud.firestore {
       allow read: if isOwner();
       allow create: if isOwner() && isValidPayrollRecord(request.resource.data)
         && recordId == request.resource.data.workerName + '__' + request.resource.data.recordMonth;
-      allow update: if isOwner() && isValidPayrollRecordUpdate(request.resource.data);
+      allow update: if isOwner() && isValidPayrollRecordUpdate(request.resource.data)
+        && request.resource.data.workerName == resource.data.workerName
+        && request.resource.data.workerType == resource.data.workerType
+        && request.resource.data.recordMonth == resource.data.recordMonth;
       allow delete: if isOwner();
+    }
+
+    // Serialize roster name allocations across owner sessions.
+    match /roster_changes/names {
+      allow read, write: if isOwner();
+    }
+
+    function eligibleInput(data) {
+      let roster = get(/databases/$(database)/documents/worker_roster/$(data.workerType)).data;
+      return data.workerName in roster.workers &&
+        roster.get('workerRules', {}).get(data.workerName, {}).get('isLombok', false) == false;
+    }
+
+    // Input creation invalidates an in-flight owner check for pending payroll.
+    match /payroll_activity/{name} {
+      allow get: if isOwner();
+      allow create, update: if isStaff() &&
+        request.resource.data.keys().hasOnly(['updatedAt', 'inputId']) &&
+        request.resource.data.updatedAt == request.time &&
+        !exists(/databases/$(database)/documents/payroll_inputs/$(request.resource.data.inputId)) &&
+        getAfter(/databases/$(database)/documents/payroll_inputs/$(request.resource.data.inputId)).data.workerName == name &&
+        getAfter(/databases/$(database)/documents/payroll_inputs/$(request.resource.data.inputId)).data.submittedByUid == request.auth.uid;
+    }
+
+    function markedInput(data, inputId) {
+      let marker = getAfter(/databases/$(database)/documents/payroll_activity/$(data.workerName)).data;
+      return marker.updatedAt == request.time && marker.inputId == inputId;
     }
 
     // 5. Admin Monthly Inputs
@@ -370,6 +402,9 @@ service cloud.firestore {
       allow list: if isOwner() || (isStaff() && resource.data.submittedByUid == request.auth.uid);
       allow create: if canUseCategory(request.resource.data.workerType)
         && isValidPayrollInput(request.resource.data)
+        && eligibleInput(request.resource.data)
+        && markedInput(request.resource.data, inputId)
+        && !exists(/databases/$(database)/documents/payroll_records/$(inputId))
         && inputId == request.resource.data.workerName + '__' + request.resource.data.recordMonth
         && request.resource.data.status == 'pending'
         && request.resource.data.submittedByUid == request.auth.uid;
@@ -382,6 +417,7 @@ service cloud.firestore {
           && request.resource.data.workerType == resource.data.workerType
           && request.resource.data.recordMonth == resource.data.recordMonth
           && request.resource.data.submittedByUid == resource.data.submittedByUid
+          && eligibleInput(request.resource.data)
           && isValidPayrollInput(request.resource.data));
       allow delete: if isOwner() ||
         (isStaff() && resource.data.submittedByUid == request.auth.uid

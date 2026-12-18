@@ -5,43 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark light" />
   <title>Team Management</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
-  <link rel="preconnect" href="https://cdn.tailwindcss.com" crossorigin />
   <link rel="modulepreload" href="./firebase-init.js" />
   <link rel="modulepreload" href="./sidebar.js" />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js" />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js" />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js" />
 
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            base:           'rgb(var(--c-base) / <alpha-value>)',
-            panel:          'rgb(var(--c-panel) / <alpha-value>)',
-            inset:          'rgb(var(--c-inset) / <alpha-value>)',
-            line:           'rgb(var(--c-line) / <alpha-value>)',
-            'line-strong':  'rgb(var(--c-line-soft) / <alpha-value>)',
-            fg:             'rgb(var(--c-fg) / <alpha-value>)',
-            'fg-soft':      'rgb(var(--c-fg-soft) / <alpha-value>)',
-            muted:          'rgb(var(--c-muted) / <alpha-value>)',
-            dim:            'rgb(var(--c-dim) / <alpha-value>)',
-            brand:          'rgb(var(--c-brand) / <alpha-value>)',
-            'brand-solid':  'rgb(var(--c-brand-solid) / <alpha-value>)',
-            success:        'rgb(var(--c-success) / <alpha-value>)',
-            'success-solid':'rgb(var(--c-success-solid) / <alpha-value>)',
-            warn:           'rgb(var(--c-warn) / <alpha-value>)',
-            'warn-solid':   'rgb(var(--c-warn-solid) / <alpha-value>)',
-            danger:         'rgb(var(--c-danger) / <alpha-value>)',
-            'danger-solid': 'rgb(var(--c-danger-solid) / <alpha-value>)'
-          }
-        }
-      }
-    };
-  </script>
+  <link rel="stylesheet" href="tailwind.css" />
 
   <link rel="stylesheet" href="styles.css" />
 
@@ -113,13 +86,14 @@
 
   <script type="module">
     import { auth, db, firebaseConfig, requireRole, logout } from "./firebase-init.js";
+    import { changeAdmin, splitCategories } from './team-access.js';
     import { initializeSidebar } from "./sidebar.js";
     import { initializeApp, getApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import {
       createUserWithEmailAndPassword, deleteUser, getAuth, sendPasswordResetEmail, signOut
     } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
     import {
-      collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc, updateDoc
+      collection, doc, getDocsFromServer, serverTimestamp, runTransaction
     } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
     const $ = (id) => document.getElementById(id);
@@ -147,11 +121,15 @@
       } catch (_) { /* ignore storage errors */ }
     };
 
+    const saveRole = (uid, original, changes) => changeAdmin(db, { doc, runTransaction }, uid, original, changes);
+    const createButton = $('createUserForm').querySelector('button[type="submit"]');
+    createButton.disabled = true;
+    let categoriesReady = false;
     let categories = readCachedCategories();
     let cachedRoles = [];
 
     async function loadCategories() {
-      const snap = await getDocs(collection(db, 'worker_roster'));
+      const snap = await getDocsFromServer(collection(db, 'worker_roster'));
       const cats = [];
       snap.forEach((d) => {
         const docData = d.data();
@@ -160,6 +138,12 @@
       });
       categories = [...new Set(cats)].sort((a, b) => a.localeCompare(b));
       writeCachedCategories(categories);
+      categoriesReady = true;
+      const list = $('newCategoryList');
+      const { active, obsolete } = splitCategories(selectedCategories(list), categories);
+      makeCategoryChecklist(list, active);
+      if (obsolete.length) message('Removed deleted selections: ' + obsolete.join(', '), true);
+      createButton.disabled = false;
     }
 
     const makeCategoryChecklist = (container, selected = []) => {
@@ -183,6 +167,10 @@
         checkbox.className = 'accent-brand';
         const text = document.createElement('span');
         text.textContent = category;
+        if (categoriesReady && !categories.includes(category)) {
+          text.textContent += ' (deleted — uncheck to remove)';
+          label.className = 'flex items-center gap-2 text-sm font-semibold text-warn';
+        }
         label.append(checkbox, text);
         frag.appendChild(label);
       });
@@ -269,6 +257,16 @@
         const categoryText = document.createElement('p');
         categoryText.className = 'text-sm text-fg-soft';
         categoryText.textContent = categoryLabel(data.allowedCategories);
+        if (isAdmin && categoriesReady) {
+          const { active, obsolete } = splitCategories(data.allowedCategories || [], categories);
+          categoryText.textContent = categoryLabel(active);
+          if (obsolete.length) {
+            const warning = document.createElement('span');
+            warning.className = 'block text-xs font-semibold text-warn';
+            warning.textContent = 'Deleted categories: ' + obsolete.join(', ') + '. Edit access to remove.';
+            categoryText.appendChild(warning);
+          }
+        }
         const actions = document.createElement('div');
         actions.className = 'flex flex-wrap gap-2';
         row.append(display, roleText, categoryText, actions);
@@ -278,6 +276,7 @@
           editButton.type = 'button';
           editButton.className = 'btn btn-ghost !px-3 !py-2 text-[10px]';
           editButton.textContent = 'Edit';
+          editButton.disabled = !categoriesReady;
           editButton.addEventListener('click', () => showEditForm(row, id, data));
           const resetButton = document.createElement('button');
           resetButton.type = 'button';
@@ -295,10 +294,11 @@
           removeButton.type = 'button';
           removeButton.className = 'btn btn-ghost !px-3 !py-2 text-[10px] text-danger';
           removeButton.textContent = 'Remove access';
+          removeButton.setAttribute('aria-label', 'Remove access for ' + (data.displayName || data.email || id));
           removeButton.addEventListener('click', async () => {
             if (!window.confirm(`Remove access for ${roleLabel(data.displayName) || roleLabel(data.email)}? Their Firebase login account will remain.`)) return;
             try {
-              await deleteDoc(doc(db, 'roles', id));
+              await saveRole(id, data, null);
               cachedRoles = cachedRoles.filter((entry) => entry.id !== id);
               renderRoles(cachedRoles);
               message('Role access removed. The Firebase login account still exists and can be deleted in the console.');
@@ -313,10 +313,10 @@
       list.appendChild(frag);
     }
 
-    async function loadRoles() {
-      const snapshot = await getDocs(collection(db, 'roles'));
+    async function loadRoles(render = true) {
+      const snapshot = await getDocsFromServer(collection(db, 'roles'));
       cachedRoles = snapshot.docs.map((roleDoc) => ({ id: roleDoc.id, data: roleDoc.data() }));
-      renderRoles(cachedRoles);
+      if (render) renderRoles(cachedRoles);
     }
 
     function showEditForm(row, uid, data) {
@@ -359,6 +359,10 @@
           message('Enter a display name.', true);
           return;
         }
+        if (splitCategories(nextCategories, categories).obsolete.length) {
+          message('Uncheck deleted categories before saving access.', true);
+          return;
+        }
         if (nextCategories.length === 0) {
           message('Select at least one allowed category.', true);
           return;
@@ -366,7 +370,7 @@
         save.disabled = true;
         cancel.disabled = true;
         try {
-          await updateDoc(doc(db, 'roles', uid), {
+          await saveRole(uid, data, {
             displayName,
             allowedCategories: nextCategories
           });
@@ -388,6 +392,7 @@
 
     $('createUserForm').addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (!categoriesReady) return;
       const form = event.currentTarget;
       const submitButton = form.querySelector('button[type="submit"]');
       submitButton.disabled = true;
@@ -413,7 +418,7 @@
         secondaryAuth = getAuth(secondaryApp);
         const credential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
         try {
-          await setDoc(doc(db, 'roles', credential.user.uid), {
+          await saveRole(credential.user.uid, null, {
             role: 'admin',
             displayName: name,
             email,
@@ -452,18 +457,13 @@
       }
     });
 
-    const [categoriesResult, rolesResult] = await Promise.allSettled([loadCategories(), loadRoles()]);
-    if (categoriesResult.status === 'fulfilled') {
-      const checkedBefore = selectedCategories($('newCategoryList'));
-      makeCategoryChecklist($('newCategoryList'), checkedBefore);
-    } else if (categories.length === 0) {
-      $('newCategoryList').replaceChildren();
-      message(`Could not load categories: ${errorMessage(categoriesResult.reason)}`, true);
+    const [categoriesResult, rolesResult] = await Promise.allSettled([loadCategories(), loadRoles(false)]);
+    if (categoriesResult.status === 'rejected') {
+      message('Cannot verify categories. Reload Team before assigning access. ' + errorMessage(categoriesResult.reason), true);
+      setLoadingText($('newCategoryList'), 'Category verification failed.');
     }
-    if (rolesResult.status === 'rejected') {
-      $('rolesList').replaceChildren();
-      message(`Could not load team roles: ${errorMessage(rolesResult.reason)}`, true);
-    }
+    if (rolesResult.status === 'fulfilled') renderRoles();
+    else setLoadingText($('rolesList'), 'Could not load team roles: ' + errorMessage(rolesResult.reason));
   </script>
 </body>
 </html>

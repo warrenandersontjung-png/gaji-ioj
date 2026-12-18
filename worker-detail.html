@@ -5,35 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark light" />
   <title>Payslip — Slip Gaji</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
 
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            base:           'rgb(var(--c-base) / <alpha-value>)',
-            panel:          'rgb(var(--c-panel) / <alpha-value>)',
-            inset:          'rgb(var(--c-inset) / <alpha-value>)',
-            line:           'rgb(var(--c-line) / <alpha-value>)',
-            'line-strong':  'rgb(var(--c-line-soft) / <alpha-value>)',
-            fg:             'rgb(var(--c-fg) / <alpha-value>)',
-            'fg-soft':      'rgb(var(--c-fg-soft) / <alpha-value>)',
-            muted:          'rgb(var(--c-muted) / <alpha-value>)',
-            dim:            'rgb(var(--c-dim) / <alpha-value>)',
-            brand:          'rgb(var(--c-brand) / <alpha-value>)',
-            'brand-solid':  'rgb(var(--c-brand-solid) / <alpha-value>)',
-            success:        'rgb(var(--c-success) / <alpha-value>)',
-            'success-solid':'rgb(var(--c-success-solid) / <alpha-value>)',
-            warn:           'rgb(var(--c-warn) / <alpha-value>)',
-            'warn-solid':   'rgb(var(--c-warn-solid) / <alpha-value>)',
-            danger:         'rgb(var(--c-danger) / <alpha-value>)',
-            'danger-solid': 'rgb(var(--c-danger-solid) / <alpha-value>)'
-          }
-        }
-      }
-    };
-  </script>
+  <link rel="stylesheet" href="tailwind.css" />
 
   <link rel="stylesheet" href="styles.css" />
 
@@ -209,8 +183,8 @@
         <div class="space-y-3 rounded-2xl border border-warn/30 bg-warn/5 p-4 backdrop-blur-sm">
           <div class="flex items-center justify-between"><span class="block text-[10px] font-bold uppercase tracking-wider text-warn">Record Identity</span><span class="text-[9px] text-dim">Roster is updated globally</span></div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div><label for="editWorkerName" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Worker Name</label><input type="text" id="editWorkerName" required class="field" /></div>
-            <div><label for="editWorkerCategory" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Category</label><select id="editWorkerCategory" required class="field"></select></div>
+            <div><label for="editWorkerName" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Worker Name</label><input type="text" id="editWorkerName" readonly class="field" /></div>
+            <div><label for="editWorkerCategory" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Category</label><select id="editWorkerCategory" disabled class="field"></select></div>
           </div>
           <div><label for="editRecordMonth" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Payroll Month Period</label><input type="month" id="editRecordMonth" required class="field font-mono" /></div>
           <p class="text-[10px] leading-relaxed text-dim">Renaming updates the worker roster. Future payslips and submissions for this worker will use the new name. Existing historical payslips are not modified.</p>
@@ -245,7 +219,7 @@
   <div id="toastHost" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module">
-    import { collection, doc, getDocs, setDoc, getDoc, deleteDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { collection, doc, getDocs, getDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
     import { db, requireRole } from "./firebase-init.js";
     import {
       BONUS_KERAJINAN,
@@ -554,74 +528,6 @@
     editModal.addEventListener('click', (e) => { if (e.target === editModal) closeModal(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !editModal.classList.contains('hidden')) closeModal(); });
 
-    async function readRosterDoc(cat) {
-      try {
-        const snap = await getDoc(doc(db, 'worker_roster', cat));
-        if (snap.exists()) return snap.data();
-      } catch (_err) { /* ignore */ }
-      return null;
-    }
-    async function readRosterCategory(cat) {
-      const d = await readRosterDoc(cat);
-      return Array.isArray(d?.workers) ? d.workers.slice() : [];
-    }
-    async function migrateRosterIdentity(oldName, oldCat, newName, newCat) {
-      if (oldName === newName && oldCat === newCat) return;
-      try {
-        if (oldCat === newCat) {
-          const existing = (await readRosterDoc(oldCat)) || { category: oldCat, workers: [], rules: [], workerRules: {} };
-          const unique = [...new Set((existing.workers || []).map((w) => (w === oldName ? newName : w)))].sort((a, b) => a.localeCompare(b));
-          const nextWorkerRules = { ...(existing.workerRules || {}) };
-          if (nextWorkerRules[oldName]) {
-            nextWorkerRules[newName] = nextWorkerRules[oldName];
-            delete nextWorkerRules[oldName];
-          }
-          await setDoc(doc(db, 'worker_roster', oldCat), {
-            category: oldCat,
-            workers: unique,
-            rules: existing.rules || [],
-            workerRules: nextWorkerRules,
-            updatedAt: serverTimestamp()
-          });
-        } else {
-          const oldDoc = (await readRosterDoc(oldCat)) || { category: oldCat, workers: [], rules: [], workerRules: {} };
-          const newDoc = (await readRosterDoc(newCat)) || { category: newCat, workers: [], rules: [], workerRules: {} };
-          const oldWorkerRules = { ...(oldDoc.workerRules || {}) };
-          const movedOverride = oldWorkerRules[oldName];
-          delete oldWorkerRules[oldName];
-          await setDoc(doc(db, 'worker_roster', oldCat), {
-            category: oldCat,
-            workers: (oldDoc.workers || []).filter((w) => w !== oldName),
-            rules: oldDoc.rules || [],
-            workerRules: oldWorkerRules,
-            updatedAt: serverTimestamp()
-          });
-          const newWorkerRules = { ...(newDoc.workerRules || {}) };
-          if (movedOverride) newWorkerRules[newName] = movedOverride;
-          await setDoc(doc(db, 'worker_roster', newCat), {
-            category: newCat,
-            workers: [...new Set([...(newDoc.workers || []), newName])].sort((a, b) => a.localeCompare(b)),
-            rules: newDoc.rules || [],
-            workerRules: newWorkerRules,
-            updatedAt: serverTimestamp()
-          });
-        }
-        await loadRosterDocs();
-        fillCategorySelects();
-      } catch (_err) { toast('Warning: worker roster could not be updated.', 'error', 5000); }
-    }
-    async function deleteStaleWageDoc(oldName, newName) {
-      if (oldName === newName) return;
-      try {
-        let stillInRoster = false;
-        for (const cat of Object.keys(rosterDocs)) {
-          const list = await readRosterCategory(cat);
-          if (list.includes(oldName)) { stillInRoster = true; break; }
-        }
-        if (!stillInRoster) await deleteDoc(doc(db, 'default_wages', oldName));
-      } catch (_err) { /* ignore */ }
-    }
-
     editBtn.addEventListener('click', async () => {
       if (!data) return; editBtn.disabled = true;
       try {
@@ -634,9 +540,8 @@
     });
 
     function getEditWorkerCfg(category, workerName) {
-      if (rosterDocs[category]) return getEffectiveWorkerConfig(rosterDocs[category], workerName);
       if (data && category === data.workerType && workerName === data.workerName) return getRecordWorkerConfig(data, rosterDocs);
-      return getEffectiveWorkerConfig(null, workerName);
+      return getEffectiveWorkerConfig(rosterDocs[category], workerName);
     }
 
     function renderEditMetrics(category, workerName, m = {}) {
@@ -681,20 +586,6 @@
       });
     }
 
-    $('editWorkerCategory').addEventListener('change', (e) => {
-      const wName = $('editWorkerName').value.trim();
-      const cfg = getEditWorkerCfg(e.target.value, wName);
-      renderEditMetrics(e.target.value, wName, data?.metrics || {});
-      kerajinanWrap.classList.toggle('hidden', cfg.isLombok || cfg.excludeKerajinan);
-    });
-    $('editWorkerName').addEventListener('input', (e) => {
-      const cat = $('editWorkerCategory').value;
-      const wName = e.target.value.trim();
-      const cfg = getEditWorkerCfg(cat, wName);
-      renderEditMetrics(cat, wName, data?.metrics || {});
-      kerajinanWrap.classList.toggle('hidden', cfg.isLombok || cfg.excludeKerajinan);
-    });
-
     function populateEditForm(record) {
       const fallbackCat = getAllCategories()[0] || '';
       $('editWorkerName').value = record.workerName || '';
@@ -717,7 +608,9 @@
       e.preventDefault(); if (!data?.id) { toast('Missing record identifier — cannot save.', 'error'); return; }
       const newWorkerName = $('editWorkerName').value.trim(), newWorkerCategory = $('editWorkerCategory').value, newRecordMonth = $('editRecordMonth').value;
       if (!newWorkerName || !newWorkerCategory || !newRecordMonth) { toast('Please fill in all identity fields.', 'error'); return; }
-      if (data.isLombok && newWorkerName !== data.workerName) { toast('Lombok worker names are locked and cannot be renamed.', 'error'); $('editWorkerName').value = data.workerName; return; }
+      if (newWorkerName !== data.workerName || newWorkerCategory !== data.workerType) {
+        toast('Manage employee identity from Worker Roster.', 'error'); return;
+      }
 
       const newGajiPokok = parseMoney($('editGajiPokok').value), newUangMakan = parseMoney($('editUangMakan').value), newInsentif = parseMoney($('editInsentif').value), rawPotongan = parseMoney($('editPotonganKasbon').value), newKasbonKantor = parseMoney($('editKasbonKantor').value), newKasbonLama = parseMoney($('editKasbonLama').value);
       const targetCfg = getEditWorkerCfg(newWorkerCategory, newWorkerName);
@@ -748,7 +641,7 @@
         excludeKerajinan: targetCfg.excludeKerajinan
       };
 
-      const oldName = data.workerName, oldCat = data.workerType, oldMonth = data.recordMonth;
+      const oldName = data.workerName, oldMonth = data.recordMonth;
       const submitBtn = editForm.querySelector('button[type="submit"]'); submitBtn.disabled = true;
 
       try {
@@ -774,9 +667,6 @@
 
           const oldWageRef = doc(db, 'default_wages', oldName);
           const oldWageSnap = await transaction.get(oldWageRef);
-          const newWageRef = doc(db, 'default_wages', newWorkerName);
-          const newWageSnap = oldName !== newWorkerName ? await transaction.get(newWageRef) : oldWageSnap;
-
           let targetRef = oldRecordRef;
           if (identityChanged && newRecordId !== data.id) {
             targetRef = doc(db, 'payroll_records', newRecordId);
@@ -817,29 +707,7 @@
             transaction.update(oldRecordRef, updatedFields);
           }
 
-          if (oldName !== newWorkerName) {
-            const baseWage = oldWageSnap.exists()
-              ? oldWageSnap.data()
-              : {
-                  defaultGajiPokok: newGajiPokok,
-                  uangMakan: newUangMakan,
-                  insentif: newInsentif,
-                  kasbonLama: newSisa,
-                  potonganKasbon: rawPotongan,
-                  kasbonKantor: 0
-                };
-            const existingTargetLama = newWageSnap.exists() ? (newWageSnap.data().kasbonLama || 0) : (baseWage.kasbonLama || 0);
-            transaction.set(
-              newWageRef,
-              {
-                ...baseWage,
-                workerName: newWorkerName,
-                kasbonLama: Math.max(0, existingTargetLama + sisaDiff),
-                updatedAt: serverTimestamp()
-              },
-              { merge: true }
-            );
-          } else if (sisaDiff !== 0) {
+          if (sisaDiff !== 0) {
             const currentLama = oldWageSnap.exists() ? (oldWageSnap.data().kasbonLama || 0) : 0;
             transaction.set(
               oldWageRef,
@@ -853,20 +721,11 @@
           }
         });
 
-        if (oldName !== newWorkerName) {
-          await migrateRosterIdentity(oldName, oldCat, newWorkerName, newWorkerCategory);
-          await deleteStaleWageDoc(oldName, newWorkerName);
-        } else if (oldCat !== newWorkerCategory) {
-          await migrateRosterIdentity(oldName, oldCat, newWorkerName, newWorkerCategory);
-        }
-
         data = { ...data, id: finalRecordId, workerName: newWorkerName, workerType: newWorkerCategory, recordMonth: newRecordMonth, defaultGajiPokok: newGajiPokok, uangMakan: newUangMakan, insentif: newInsentif, kasbonLama: newKasbonLama, potonganKasbon: newPotongan, kasbonKantor: newKasbonKantor, hasKerajinanBonus: newKerajinan, isLombok: lombokTarget, metrics: newMetrics, appliedRules, ruleFlags, sisaKasbon: Math.max(0, newKasbonLama - newPotongan) };
         sessionStorage.setItem('selectedWorker', JSON.stringify(data)); renderPayslipView(data);
         if (returnBtn) returnBtn.href = 'payroll.html#table';
 
         const changes = [];
-        if (oldName !== newWorkerName) changes.push(`renamed to "${newWorkerName}"`);
-        if (oldCat !== newWorkerCategory) changes.push(`moved to ${newWorkerCategory}`);
         if (oldMonth !== newRecordMonth) changes.push(`period → ${newRecordMonth}`);
         toast(`Payslip updated${changes.length ? ` — ${changes.join(', ')}` : ''}.`, 'success', 5000); closeModal();
       } catch (err) {

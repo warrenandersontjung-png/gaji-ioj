@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculateRuleBreakdown, getEffectiveWorkerConfig, resolveLoan } from '../payroll-utils.js';
+import { editValues, mergeDraft, payrollStore, trustedPayroll, validateName, validateRules } from '../payroll-transactions.js';
+
+const fixed = { id: 'allowance', type: 'fixed', rate: 100 };
+const roster = { category: 'A', workers: ['Alice'], rules: [fixed] };
+const wage = { kasbonLama: 500, potonganKasbon: 100, defaultGajiPokok: 1000 };
+
+test('fixed allowance uses the configured snapshot and incentive exclusion wins', () => {
+  const result = calculateRuleBreakdown({
+    metrics: { allowance: 999, incentive: 600 }, insentif: 500,
+    appliedRules: [fixed, { id: 'incentive', type: 'insentif_override' }],
+    ruleFlags: { excludeInsentif: true }
+  });
+  assert.equal(result.insentif, 0);
+  assert.equal(result.netPay, 100);
+});
+
+test('non-Lombok Kerajinan exclusion and Lombok eligibility are independent', () => {
+  for (const flags of [{ isLombok: true }, { excludeKerajinan: true }]) {
+    const cfg = getEffectiveWorkerConfig({ workerRules: { Alice: flags } }, 'Alice');
+    assert.equal(calculateRuleBreakdown({ hasKerajinanBonus: true }, {}, cfg).bonusKerajinan, 0);
+  }
+});
+
+test('merged rule count respects inheritance and deliberate overrides', () => {
+  const rules = Array.from({ length: 30 }, (_, i) => ({ ...fixed, id: String(i) }));
+  const Alice = { rules: [fixed] };
+  const data = { ...roster, rules, workerRules: { Alice } };
+  assert.throws(() => validateRules(data), /30/);
+  Alice.inheritCategoryRules = false;
+  validateRules(data);
+  Alice.inheritCategoryRules = true;
+  Alice.rules = [rules[0]];
+  validateRules(data);
+});
+
+test('payroll rejects unknown metrics, invalid values and stale category or eligibility', () => {
+  const data = { ...roster, rules: [fixed, { id: 'units', type: 'per_unit', rate: 2 }] };
+  const read = metrics => trustedPayroll(data, 'Alice', 'A', false, metrics);
+  for (const units of [-1, NaN, Infinity, '2', {}, null]) assert.throws(() => read({ units }));
+  assert.throws(() => read({ missing: 1 }));
+  assert.throws(() => trustedPayroll(data, 'Alice', 'B', false, {}));
+  assert.throws(() => trustedPayroll(data, 'Alice', 'A', true, {}));
+  assert.deepEqual(read({ allowance: 999, units: 3 }).metrics, { allowance: 100, units: 3 });
+});
+
+test('dirty fields retain concurrent deductions and detect conflicts, including rules', () => {
+  const original = editValues(wage);
+  const current = editValues({ ...wage, kasbonLama: 70 }, { rules: [fixed] });
+  const result = mergeDraft(original, { ...original, insentif: 20 }, current);
+  assert.equal(result.insentif, 20);
+  assert.equal(result.rules.length, 1);
+  assert.equal(resolveLoan({}, result).potonganKasbon, 70);
+  assert.throws(() => mergeDraft(original, { kasbonLama: 700 }, current), /kasbonLama/);
+  assert.throws(() => mergeDraft(original, { rules: [fixed, fixed] }, current), /rules/);
+});
+
+test('invalid employee identifiers are refused', () => {
+  for (const name of [' ', '.', '..', 'A/B', '__proto__', 'constructor', 'a'.repeat(101)]) {
+    assert.throws(() => validateName(name));
+  }
+});
+
+// Offline transaction harness checks read/write order and application semantics.
+// Firestore authorization and contention are covered separately by emulator tests.
+function setup(extra = {}) {
+  const data = new Map(Object.entries({
+    'worker_roster/A': roster, 'worker_roster/B': { category: 'B', workers: ['Bob'] },
+    'default_wages/Alice': wage, ...extra
+  }));
+  const snapshot = path => ({ id: path.split('/')[1], data: () => data.get(path), exists: () => data.has(path) });
+  const sdk = {
+    doc: (_, path, id) => path + '/' + id, collection: (_, path) => ({ path }),
+    query: (q, filter) => ({ ...q, filter }), where: (k, op, v) => row => row[k] === v,
+    getDocsFromServer: async ({ path, filter }) => ({ docs: [...data.keys()]
+      .filter(k => k.startsWith(path + '/') && (!filter || filter(data.get(k)))).map(snapshot) }),
+    serverTimestamp: () => 123,
+    runTransaction: async (_, callback) => {
+      const writes = new Map();
+      const set = (path, value, options) => writes.set(path, options?.merge ? { ...data.get(path), ...value } : value);
+      const result = await callback({
+        get: async path => { assert.equal(writes.size, 0); return snapshot(path); },
+        set, update: (path, value) => set(path, value, { merge: true }), delete: path => writes.set(path, null)
+      });
+      for (const [path, value] of writes) value ? data.set(path, value) : data.delete(path);
+      return result;
+    }
+  };
+  const store = payrollStore(null, sdk);
+  const edit = changes => store.editEmployee({ cat: 'A', name: 'Alice', newCat: 'A', newName: 'Alice',
+    original: editValues(wage), draft: editValues(wage), ...changes });
+  return { data, edit, store };
+}
+
+test('rename/move preserves current wage data and transfers personal rules', async () => {
+  const { data, edit } = setup({
+    'worker_roster/A': { ...roster, workerRules: { Alice: { excludeKerajinan: true } } },
+    'default_wages/Alice': { ...wage, kasbonLama: 400, kasbonKantor: 10 }
+  });
+  await assert.rejects(edit({ newName: 'bOB' }), /already exists/);
+  await edit({ newName: 'Carol', newCat: 'B' });
+  assert.equal(data.get('default_wages/Carol').kasbonLama, 400);
+  assert.equal(data.get('default_wages/Carol').kasbonKantor, 10);
+  assert.equal(data.has('default_wages/Alice'), false);
+  assert.deepEqual(data.get('worker_roster/A').workers, []);
+  assert.equal(data.get('worker_roster/B').workerRules.Carol.excludeKerajinan, true);
+});
+
+test('rename fails closed with history, inputs, or destination wages, leaving source intact', async () => {
+  for (const path of ['payroll_records/legacy', 'payroll_inputs/id', 'default_wages/Carol']) {
+    const { data, edit } = setup({ [path]: { workerName: 'Alice' } });
+    await assert.rejects(edit({ newName: 'Carol' }), /rename|wage settings/);
+    assert.deepEqual(data.get('worker_roster/A'), roster);
+    assert.deepEqual(data.get('default_wages/Alice'), wage);
+  }
+});
+
+test('legacy records block edits to payroll fallback settings', async () => {
+  const { edit } = setup({ 'payroll_records/legacy': { workerName: 'Alice' } });
+  await assert.rejects(edit({ draft: { defaultGajiPokok: 2000 } }), /Legacy/);
+});
+
+test('pending payroll blocks moves and finalizes exactly once from authoritative data', async () => {
+  const id = 'Alice__2026-12';
+  const { store, data, edit } = setup({
+    ['payroll_inputs/' + id]: { workerName: 'Alice', workerType: 'A', recordMonth: '2026-12',
+      submittedByUid: 'uid', status: 'pending', metrics: { allowance: 999 }, kasbonKantor: 0, hasKerajinanBonus: false },
+    'roles/uid': { role: 'admin', allowedCategories: ['A'], displayName: 'Staff' }
+  });
+  await assert.rejects(edit({ newCat: 'B' }), /pending/);
+  await store.finalize(id);
+  assert.equal(data.get('payroll_records/' + id).metrics.allowance, 100);
+  assert.equal(data.get('default_wages/Alice').kasbonLama, 400);
+  await assert.rejects(store.finalize(id), /pending/);
+  await edit({ draft: { insentif: 100 } });
+  assert.equal(data.get('default_wages/Alice').kasbonLama, 400);
+});
+
+test('Lombok blocks pending inputs and caps the deduction at the latest balance', async () => {
+  const { data, store } = setup({
+    'worker_roster/A': { ...roster, workerRules: { Alice: { isLombok: true } } },
+    'default_wages/Alice': { ...wage, kasbonLama: 40 },
+    'payroll_inputs/Alice__2026-12': { status: 'pending' }
+  });
+  const fields = { category: 'A', workerName: 'Alice', month: '2026-12', original: editValues(wage),
+    draft: { kasbonLama: 500, potonganKasbon: 100 }, submittedBy: 'Owner', enteredKasbonKantor: 0, metrics: {} };
+  await assert.rejects(store.submitLombok(fields), /pending/);
+  assert.equal(data.has('payroll_records/Alice__2026-12'), false);
+  data.delete('payroll_inputs/Alice__2026-12');
+  await assert.rejects(store.submitLombok({ ...fields, draft: { kasbonLama: 800 } }), /kasbonLama/);
+  await store.submitLombok(fields);
+  const record = data.get('payroll_records/Alice__2026-12');
+  assert.equal(record.kasbonLama, 40);
+  assert.equal(record.potonganKasbon, 40);
+  assert.equal(record.ruleFlags.excludeKerajinan, true);
+  assert.equal(data.get('default_wages/Alice').kasbonLama, 0);
+});
+
+test('category rule changes cannot change legacy fallback rules', async () => {
+  const { store } = setup({ 'payroll_records/legacy': { workerType: 'A', workerName: 'Alice' } });
+  await assert.rejects(store.checkRosterChange(null, roster, { ...roster, rules: [] }), /Legacy/);
+});
