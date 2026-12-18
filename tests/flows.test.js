@@ -566,3 +566,41 @@ test('failed audit validation rolls back a wage edit and an admin can withdraw t
   assert.equal(logs.size, 1);
   assert.equal(logs.docs[0].data().actorUid, admin.uid);
 });
+
+test('owner payroll pages use stable Firestore cursors, cover an exact multiple and exclude other months', { timeout: 15000 }, async () => {
+  const { monthlyPayroll, readHistory, payrollSummary, matchesPayroll } = await import('../payroll-pages.js');
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    const batch = firestore.writeBatch(db);
+    for (let i = 0; i < 53; i++) {
+      const recordMonth = i < 50 ? '2026-11' : '2026-10';
+      batch.set(doc(db, 'payroll_records', 'row-' + i), {
+        workerName: 'Demo ' + i, workerType: i < 32 ? 'Sales' : 'Driver',
+        defaultGajiPokok: 1000, recordMonth, appliedRules: [],
+        ...(i ? { timestamp: Timestamp.fromMillis(1) } : {})
+      });
+    }
+    await batch.commit();
+  });
+  const db = fixture.owner.db;
+  let resolve, reject;
+  const feed = monthlyPayroll(db, firestore, result => {
+    if (result.error) reject(result.error);
+    if (result.rows) resolve(result.rows);
+  });
+  function select(month) {
+    return new Promise((ok, fail) => { resolve = ok; reject = fail; feed.select(month); });
+  }
+  try {
+    const rows = await select('2026-11');
+    assert.equal(new Set(rows.map(row => row.id)).size, 50);
+    assert.equal(payrollSummary(rows, {}, {}).netPayroll, 50000);
+    assert.equal(matchesPayroll(rows, { category: 'Sales', search: 'demo' }, {}).length, 32);
+    assert.equal((await select('2026-10')).length, 3);
+    const history = await readHistory(db, firestore, new AbortController().signal, 25);
+    assert.equal(history.length, 53);
+    assert.equal(new Set(history.map(row => row.id)).size, 53);
+  } finally {
+    feed.stop();
+  }
+});

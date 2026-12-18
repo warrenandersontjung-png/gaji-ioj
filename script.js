@@ -1,3 +1,4 @@
+import { monthlyPayroll, readHistory, matchesPayroll, payrollSummary, tablePager } from './payroll-pages.js';
 import { createEmployeeEditor } from './employee-editor.js';
 import { createMetricFields } from './payroll-fields.js';
 import { loadExportLibrary } from './export-libraries.js';
@@ -7,7 +8,7 @@ import { loadExportLibrary } from './export-libraries.js';
 
 import {
   collection, doc, runTransaction,
-  query, where, getDocs, orderBy, onSnapshot, serverTimestamp
+  query, where, getDocs, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import * as firestore from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { payrollStore, editValues, trustedPayroll } from './payroll-transactions.js';
@@ -32,7 +33,13 @@ const state = { user: null, uid: null, role: null, isOwner: false, allowedCatego
 let lombokFormDirty = false;
 let lombokOriginal = null;
 let payrollWagesLoaded = false;
-let payrollRecordsLoaded = false;
+let rosterReady = false;
+let monthResult = { loading: true };
+let activeMonth;
+let historyRequest = null;
+let historyResult = null;
+let settingsError = false;
+const pager = tablePager();
 const pendingInputQueue = [];
 const queuedPendingInputIds = new Set();
 const processingPendingInputIds = new Set();
@@ -122,7 +129,11 @@ function refreshCategorySelects() {
     const sep = new Option('──────────', 'SEP'); sep.disabled = true;
     tableSel.appendChild(sep);
     tableSel.appendChild(new Option('★ Lombok Workers (Owner only)', 'LOMBOK'));
-    if (prev && Array.from(tableSel.options).some((o) => o.value === prev)) tableSel.value = prev;
+    syncPayrollCategoryOptions();
+    if (prev && !Array.from(tableSel.options).some(o => o.value === prev)) {
+      tableSel.add(new Option(prev, prev));
+    }
+    if (prev) tableSel.value = prev;
   }
 }
 
@@ -175,7 +186,11 @@ function writeFilterState() {
 function applySavedFilterState() {
   const s = readFilterState(); if (!s) return;
   if ($('tablePeriodFilter') && typeof s.period === 'string') $('tablePeriodFilter').value = s.period;
-  if ($('tableCategoryFilter') && typeof s.category === 'string') $('tableCategoryFilter').value = s.category;
+  const category = $('tableCategoryFilter');
+  if (category && typeof s.category === 'string' && s.category) {
+    if (!Array.from(category.options).some(o => o.value === s.category)) category.add(new Option(s.category, s.category));
+    category.value = s.category;
+  }
   if ($('tableSearchInput') && typeof s.search === 'string') $('tableSearchInput').value = s.search;
   if ($('tableContent')) $('tableContent').classList.toggle('is-collapsed', !!s.tableCollapsed);
   if ($('filterToolbar')) $('filterToolbar').classList.toggle('is-collapsed', !!s.filterCollapsed);
@@ -187,6 +202,10 @@ applySavedFilterState();
   if ($('recordMonth')) $('recordMonth').value = ym; if ($('lombokRecordMonth')) $('lombokRecordMonth').value = ym;
   if ($('overviewMonthFilter') && !$('overviewMonthFilter').value) $('overviewMonthFilter').value = ym;
   if ($('tablePeriodFilter') && !$('tablePeriodFilter').value) $('tablePeriodFilter').value = ym;
+  if (state.isOwner) {
+    activeMonth = ym;
+    $('overviewMonthFilter').value = $('tablePeriodFilter').value;
+  }
   if ($('adminInputsMonthFilter') && !$('adminInputsMonthFilter').value) $('adminInputsMonthFilter').value = ym;
 })();
 
@@ -326,6 +345,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
         }, { merge: true });
       });
 
+      if (historyResult) selectMonth(activeMonth);
       toast(`Record for ${workerName} submitted successfully.`, 'success');
     } else {
       await store.submitInput({
@@ -374,6 +394,7 @@ if (state.isOwner) {
     await store.submitLombok({ workerName, month, category, metrics, original, draft,
       enteredKasbonKantor, submittedBy: state.user || 'Owner' });
 
+    if (historyResult) selectMonth(activeMonth);
     toast(`Lombok record for ${workerName} submitted successfully.`, 'success');
     lombokFields.submitted(workerName, month);
     if ($('lombokWorker').value !== workerName || $('lombokRecordMonth').value !== month) return;
@@ -414,19 +435,75 @@ function applyRosterDocs(docsMap) {
   renderOverview();
 }
 
+const subscriptions = [];
+function listen(...args) {
+  const start = () => onSnapshot(...args);
+  subscriptions.push({ start, stop: start() });
+}
+
+function refreshPayrollViews() {
+  state.records = (historyResult || monthResult).rows || [];
+  scheduleRender();
+  renderOverview();
+}
+
+const months = monthlyPayroll(db, firestore, result => {
+  monthResult = result;
+  refreshPayrollViews();
+});
+
+function payrollStatus(result) {
+  if (settingsError || result.error) return 'Unable to load payroll. Reload to retry.';
+  if (result.loading || !rosterReady || !payrollWagesLoaded) return 'Loading payroll…';
+  return '';
+}
+
+function selectMonth(month) {
+  historyRequest?.abort();
+  historyRequest = null;
+  historyResult = null;
+  const selected = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : activeMonth;
+  activeMonth = selected;
+  $('overviewMonthFilter').value = selected;
+  $('tablePeriodFilter').value = selected;
+  months.select(selected);
+  refreshPayrollViews();
+  writeFilterState();
+}
+
+async function showHistory() {
+  historyRequest?.abort();
+  historyRequest = new AbortController();
+  const { signal } = historyRequest;
+  $('tablePeriodFilter').value = '';
+  historyResult = { loading: true };
+  refreshPayrollViews();
+  writeFilterState();
+  try {
+    const rows = await readHistory(db, firestore, signal);
+    if (!signal.aborted) historyResult = { rows };
+  } catch (error) {
+    if (!signal.aborted) historyResult = { error };
+  }
+  if (!signal.aborted) refreshPayrollViews();
+}
+
 if (state.isOwner) {
-  onSnapshot(collection(db, 'worker_roster'), (snap) => {
+  listen(collection(db, 'worker_roster'), { includeMetadataChanges: true }, (snap) => {
+    if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+    rosterReady = true;
     const docsMap = {};
     snap.forEach((d) => { const data = d.data(); const cat = data.category || d.id; if (cat && Array.isArray(data.workers)) docsMap[cat] = data; });
     applyRosterDocs(docsMap);
   }, (err) => {
+    settingsError = true; refreshPayrollViews();
     console.error('worker_roster listener error:', err);
     toast(err?.code === 'permission-denied' ? 'Permission denied loading roster.' : 'Could not load roster data.', 'error');
   });
 } else {
   const adminRosterDocs = new Map();
   state.allowedCategories.forEach((cat) => {
-    onSnapshot(doc(db, 'worker_roster', cat), (snap) => {
+    listen(doc(db, 'worker_roster', cat), (snap) => {
       if (snap.exists()) adminRosterDocs.set(cat, snap.data());
       else adminRosterDocs.delete(cat);
       const docsMap = {};
@@ -445,7 +522,7 @@ if (state.isOwner) {
 if (state.isOwner) {
   $('lombokSubmitBtn').disabled = true;
   $('lombokWorker').disabled = true;
-  onSnapshot(collection(db, 'default_wages'), { includeMetadataChanges: true }, (snap) => {
+  listen(collection(db, 'default_wages'), { includeMetadataChanges: true }, (snap) => {
     if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
     if (!payrollWagesLoaded) {
       $('lombokSubmitBtn').disabled = false;
@@ -474,24 +551,13 @@ if (state.isOwner) {
     renderOverview();
   }, (err) => {
     payrollWagesLoaded = false;
+    settingsError = true; refreshPayrollViews();
     $('lombokSubmitBtn').disabled = true;
     console.error('default_wages listener error:', err);
     toast(err?.code === 'permission-denied' ? 'Permission denied loading wages.' : 'Could not load wage data.', 'error');
   });
 
-  onSnapshot(query(collection(db, 'payroll_records'), orderBy('timestamp', 'desc')), (snap) => {
-    state.records = snap.docs.map((d) => {
-      const data = d.data(); const date = data.timestamp?.toDate ? data.timestamp.toDate() : new Date();
-      return { id: d.id, ...data, dateISO: date.toISOString(), formattedDateTime: date.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) };
-    });
-    payrollRecordsLoaded = true;
-    scheduleRender(); renderOverview();
-  }, (err) => {
-    console.error('payroll_records listener error:', err);
-    toast(err?.code === 'permission-denied' ? 'Permission denied loading payroll records.' : 'Could not load payroll records.', 'error');
-  });
-
-  onSnapshot(query(collection(db, 'payroll_inputs'), where('status', '==', 'pending')), (snap) => {
+  listen(query(collection(db, 'payroll_inputs'), where('status', '==', 'pending')), (snap) => {
     state.pendingInputs = snap.docs
       .map((d) => {
         const data = d.data();
@@ -609,6 +675,7 @@ async function finalizePendingInput(inputId) {
   if (!state.isOwner) return;
   try {
     const workerLabel = await store.finalize(inputId);
+    if (historyResult) selectMonth(activeMonth);
     return { success: true, workerLabel };
   } catch (err) {
     console.error('finalizePendingInput error:', err);
@@ -760,16 +827,14 @@ if (!state.isOwner) {
 let renderScheduled = false;
 function scheduleRender() { if (renderScheduled) return; renderScheduled = true; requestAnimationFrame(() => { renderScheduled = false; renderPayrollTable(); }); }
 
-function getDisplayedPayrollRecords() {
-  const cat = $('tableCategoryFilter')?.value || 'ALL';
-  const search = $('tableSearchInput')?.value.trim().toLowerCase() || '';
-  const period = $('tablePeriodFilter')?.value || '';
-  return state.records.filter((record) => {
-    const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
-    const isLombok = isLombokWorker(record, workerCfg);
-    const categoryMatches = cat === 'LOMBOK' ? isLombok : cat === 'ALL' || cat === 'SEP' ? true : record.workerType === cat;
-    return categoryMatches && (!period || record.recordMonth === period) && (!search || (record.workerName || '').toLowerCase().includes(search));
-  });
+function payrollFilters() {
+  return { category: $('tableCategoryFilter').value, search: $('tableSearchInput').value };
+}
+
+// Both export formats use every matching row, independent of the visible page.
+function matchingRecords() {
+  if (payrollStatus(historyResult || monthResult)) return [];
+  return matchesPayroll(state.records, payrollFilters(), state.rosterDocs);
 }
 
 let bulkPayslipBusy = false;
@@ -778,10 +843,10 @@ function setBulkPayslipButtonState({ working = bulkPayslipBusy, current = 0, tot
   const button = $('downloadAllPayslipsBtn');
   const label = $('downloadAllPayslipsText');
   if (!button || !label) return;
-  const count = getDisplayedPayrollRecords().length;
+  const count = working ? total : matchingRecords().length;
   button.disabled = working || count === 0;
   label.textContent = working ? `Generating ZIP (${current}/${total})...` : 'Download All Payslips (.zip)';
-  button.title = count ? `Download ${count} displayed payslip${count === 1 ? '' : 's'} as a ZIP file` : 'No payslips match the current filters';
+  button.title = count ? `Download ${count} matching payslip${count === 1 ? '' : 's'} as a ZIP file` : 'No payslips match the current filters';
 }
 
 let exportExcelBusy = false;
@@ -790,10 +855,10 @@ function setExportExcelButtonState({ working = exportExcelBusy } = {}) {
   const button = $('exportExcelBtn');
   const label = $('exportExcelText');
   if (!button || !label) return;
-  const count = getDisplayedPayrollRecords().length;
+  const count = matchingRecords().length;
   button.disabled = working || count === 0;
   label.textContent = working ? 'Exporting Excel...' : 'Export to Excel (.xlsx)';
-  button.title = count ? `Export ${count} displayed record${count === 1 ? '' : 's'} to Excel` : 'No records match the current filters';
+  button.title = count ? `Export ${count} matching record${count === 1 ? '' : 's'} to Excel` : 'No records match the current filters';
 }
 
 function filenameSafe(value, fallback = 'Payslip') {
@@ -802,8 +867,7 @@ function filenameSafe(value, fallback = 'Payslip') {
 }
 
 function zipPeriodLabel(records) {
-  const selected = $('tablePeriodFilter')?.value;
-  const periods = selected ? [selected] : [...new Set(records.map((record) => record.recordMonth).filter(Boolean))].sort();
+  const periods = [...new Set(records.map((record) => record.recordMonth).filter(Boolean))].sort();
   if (!periods.length) return 'Undated';
   const periodEnd = (month) => {
     const [year, monthNumber] = month.split('-').map(Number);
@@ -833,11 +897,12 @@ async function getBulkPayslipRenderer() {
 
 async function downloadAllPayslips() {
   if (!state.isOwner || bulkPayslipBusy) return;
-  const records = getDisplayedPayrollRecords();
+  const records = matchingRecords();
   if (!records.length) { toast('No payslips match the current filters.', 'error'); setBulkPayslipButtonState(); return; }
 
   const button = $('downloadAllPayslipsBtn');
   const errors = [];
+  const { wages, rosterDocs } = state;
   const rootName = `Payslips_${zipPeriodLabel(records)}`;
   const usedNames = new Set();
   let renderer;
@@ -851,8 +916,8 @@ async function downloadAllPayslips() {
       const record = records[index];
       setBulkPayslipButtonState({ working: true, current: index + 1, total: records.length });
       try {
-        const settings = state.wages[record.workerName] || {};
-        const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
+        const settings = wages[record.workerName] || {};
+        const workerCfg = getRecordWorkerConfig(record, rosterDocs);
         const loan = resolveLoan(record, settings);
         const payload = { ...settings, ...record, ...loan, appliedRules: workerCfg.rules, ruleFlags: { isLombok: workerCfg.isLombok, excludeBaseSalary: workerCfg.excludeBaseSalary, excludeInsentif: workerCfg.excludeInsentif, excludeKerajinan: workerCfg.excludeKerajinan }, isLombok: isLombokWorker(record, workerCfg), totalWage: calculateTotalWage(record, settings, workerCfg) };
         const blob = await renderer.contentWindow.exportPayslipImage(payload);
@@ -913,23 +978,12 @@ function formatExcelSheetColumns(ws, headers, rows, currencyColIndices = []) {
 
 async function exportPayrollToExcel() {
   if (!state.isOwner || exportExcelBusy) return;
-  const records = getDisplayedPayrollRecords();
+  const records = matchingRecords();
   if (!records.length) { toast('No records match the current filters.', 'error'); setExportExcelButtonState(); return; }
 
   setExportExcelButtonState({ working: true });
   try {
-    const entries = records.map((record, index) => ({ record, values: getPayrollTableValues(record), index }));
-    const sorted = entries.slice().sort(comparePayrollTableEntries);
-    let ordered = sorted;
-    if (!payrollSort.key) {
-      const monthGroups = new Map();
-      sorted.forEach((entry) => {
-        const label = monthLabel(entry.record.recordMonth);
-        if (!monthGroups.has(label)) monthGroups.set(label, []);
-        monthGroups.get(label).push(entry);
-      });
-      ordered = [...monthGroups.values()].flat();
-    }
+    const { ordered } = orderedPayroll(records);
 
     const summaryHeaders = [
       'No', 'Employee', 'Category', 'Lombok', 'Period',
@@ -1125,6 +1179,7 @@ function animateNumber(element, fromValue, toValue) {
 }
 
 function navigateToPayrollTable(category) {
+  selectMonth($('overviewMonthFilter').value);
   if (category !== undefined) {
     const categoryFilter = $('tableCategoryFilter');
     const optionExists = categoryFilter && Array.from(categoryFilter.options).some((option) => option.value === category);
@@ -1148,26 +1203,26 @@ function renderOverview() {
   if (!greeting || !monthFilter) return;
   greeting.textContent = `Welcome, ${state.user || 'there'}`;
 
-  const selectedMonth = monthFilter.value;
+  const selectedMonth = activeMonth;
   if (!selectedMonth) return;
-  const monthRecords = state.records.filter((record) => record.recordMonth === selectedMonth);
-  const categoryTotals = new Map();
-  let netPayroll = 0;
-  for (const record of monthRecords) {
-    const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
-    const netPay = calculateTotalWage(record, state.wages[record.workerName] || {}, workerCfg);
-    netPayroll += netPay;
-    const category = record.workerType || 'Uncategorized';
-    categoryTotals.set(category, (categoryTotals.get(category) || 0) + netPay);
-  }
+  const status = payrollStatus(monthResult);
+  const monthRecords = status ? [] : monthResult.rows;
+  const { categoryTotals, netPayroll } = payrollSummary(monthRecords, state.wages, state.rosterDocs);
 
   const totalElement = $('overviewTotalNetPayroll');
   const totalValue = Number(totalElement?.dataset.value) || 0;
-  animateNumber(totalElement, totalValue, netPayroll);
+  if (!status) animateNumber(totalElement, totalValue, netPayroll);
 
   const recordCountElement = $('overviewRecordCount');
   const recordCount = Number(recordCountElement?.dataset.value) || 0;
-  animateNumber(recordCountElement, recordCount, monthRecords.length);
+  if (!status) animateNumber(recordCountElement, recordCount, monthRecords.length);
+  else for (const el of [totalElement, recordCountElement]) {
+    const animation = overviewNumberAnimations.get(el);
+    if (animation?.frameId) cancelAnimationFrame(animation.frameId);
+    overviewNumberAnimations.delete(el);
+    delete el.dataset.value;
+    el.textContent = '—';
+  }
 
   const attentionCard = $('overviewAttentionCard');
   const attentionValueElement = $('overviewAttentionCount');
@@ -1199,7 +1254,7 @@ function renderOverview() {
   textList.replaceChildren();
 
   if (monthRecords.length === 0) {
-    emptyState.textContent = `No payroll records for ${monthLabel(selectedMonth)} yet.`;
+    emptyState.textContent = status || `No payroll records for ${monthLabel(selectedMonth)} yet.`;
     emptyState.classList.remove('hidden');
     chart.classList.add('hidden');
     textList.classList.add('hidden');
@@ -1268,7 +1323,7 @@ function readPayrollTableSort() {
   return { key: null, direction: 'ascending' };
 }
 let payrollSort = readPayrollTableSort();
-let payrollParityChecked = false;
+
 const expandedPayrollRows = new Set();
 
 function getPayrollTableValues(record) {
@@ -1296,10 +1351,6 @@ function getPayrollTableValues(record) {
   };
 }
 
-function checkPayrollParity() {
-  console.log('payroll engine ready', state.records.length);
-}
-
 function savePayrollTableSort() {
   try {
     sessionStorage.setItem(PAYROLL_TABLE_SORT_KEY, JSON.stringify(payrollSort));
@@ -1314,7 +1365,7 @@ function makePayrollCell(className, value) {
 }
 
 function clearPayrollFilters() {
-  $('tablePeriodFilter').value = '';
+  if (historyResult) selectMonth(activeMonth);
   $('tableCategoryFilter').value = 'ALL';
   $('tableSearchInput').value = '';
   persistAndRender();
@@ -1410,24 +1461,39 @@ function togglePayrollRow(row) {
   }
 }
 
+// The workbook and paginated table use exactly the same order and groups.
+function orderedPayroll(records) {
+  const entries = records.map((record, index) => ({ record, values: getPayrollTableValues(record), index }));
+  if (payrollSort.key) return { ordered: entries.sort(comparePayrollTableEntries) };
+  const groups = new Map();
+  for (const entry of entries) {
+    const label = monthLabel(entry.record.recordMonth);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(entry);
+  }
+  return { ordered: [...groups.values()].flat(), groups };
+}
+
 function renderPayrollTable() {
   if (!state.isOwner || !$('payrollTableBody')) return;
-  const cat = $('tableCategoryFilter').value;
-  const search = $('tableSearchInput').value.trim().toLowerCase();
   const period = $('tablePeriodFilter').value;
-  const filtered = state.records.filter((record) => {
-    const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
-    const isLombok = isLombokWorker(record, workerCfg);
-    const categoryMatches = cat === 'LOMBOK' ? isLombok : cat === 'ALL' || cat === 'SEP' ? true : record.workerType === cat;
-    return categoryMatches && (!period || record.recordMonth === period) && (!search || (record.workerName || '').toLowerCase().includes(search));
-  });
-  const entries = filtered.map((record, index) => ({ record, values: getPayrollTableValues(record), index }));
-  const sorted = entries.slice().sort(comparePayrollTableEntries);
+  const status = payrollStatus(historyResult || monthResult);
+  const filtered = matchingRecords();
+  const { ordered, groups } = orderedPayroll(filtered);
 
-  $('summarySubtext').textContent = cat === 'LOMBOK'
-    ? (period ? `Lombok-only commitment for ${monthLabel(period)}.` : 'Total Lombok payroll commitment across all recorded periods.')
-    : (period ? `Total net payroll commitment for ${monthLabel(period)}.` : 'Total net payroll commitment across all recorded periods.');
-  $('payrollTableResultCount').textContent = `Showing ${filtered.length} of ${state.records.length}`;
+  $('summarySubtext').textContent = period
+    ? `All matching records for ${monthLabel(period)}.`
+    : 'All periods · snapshot. Refresh history to include later changes.';
+  $('clearPeriodFilterBtn').textContent = historyResult ? 'Refresh history' : 'Show all periods';
+  $('clearPeriodFilterBtn').disabled = !!historyResult?.loading;
+  const page = pager.view(ordered, [period, payrollFilters(), payrollSort]);
+  $('payrollTableResultCount').textContent = status || (filtered.length
+    ? `Showing ${page.start + 1}–${page.start + page.rows.length} of ${filtered.length} matches · Exports include all matches`
+    : 'No matching records');
+  $('payrollPrev').disabled = !page.index;
+  $('payrollNext').disabled = page.index + 1 >= page.count;
+  $('payrollPage').textContent = page.count ? `Page ${page.index + 1} of ${page.count}` : '';
+  $('payrollTableBody').setAttribute('aria-busy', String(!!status && status.startsWith('Loading')));
   $('clearPayrollSortBtn')?.classList.toggle('hidden', !payrollSort.key);
   syncPayrollCategoryOptions();
 
@@ -1445,38 +1511,27 @@ function renderPayrollTable() {
 
   const body = $('payrollTableBody');
   const footer = $('payrollTableFooter');
-  if (sorted.length === 0) {
+  if (ordered.length === 0) {
     const row = document.createElement('tr');
     const cell = document.createElement('td');
     cell.colSpan = 13;
     cell.className = 'p-10 text-center text-xs text-dim';
     const message = document.createElement('p');
-    message.textContent = 'No records match these filters';
+    message.textContent = status || 'No records match these filters';
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.dataset.clearPayrollFilters = '';
     clear.className = 'mt-3 rounded-lg border border-brand/40 bg-brand/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
     clear.textContent = 'Clear filters';
+    clear.hidden = !!status;
     cell.append(message, clear); row.appendChild(cell); body.replaceChildren(row); footer.replaceChildren();
-    $('grandTotalWageDisplay').textContent = 'Rp 0';
-    $('grandTotalRecordCount').textContent = '0 Submissions Included';
+    $('grandTotalWageDisplay').textContent = status ? '—' : 'Rp 0';
+    $('grandTotalRecordCount').textContent = status || '0 Submissions Included';
   } else {
     const fragment = document.createDocumentFragment();
-    let grandTotal = 0;
-    let ordered = sorted;
-    const monthCounts = new Map();
-    if (!payrollSort.key) {
-      const monthGroups = new Map();
-      sorted.forEach((entry) => {
-        const label = monthLabel(entry.record.recordMonth);
-        if (!monthGroups.has(label)) monthGroups.set(label, []);
-        monthGroups.get(label).push(entry);
-      });
-      monthGroups.forEach((groupEntries, label) => monthCounts.set(label, groupEntries.length));
-      ordered = [...monthGroups.values()].flat();
-    }
+    const grandTotal = ordered.reduce((sum, entry) => sum + entry.values.totalWage, 0);
     let lastMonthLabel = null;
-    ordered.forEach(({ record, values }) => {
+    page.rows.forEach(({ record, values }) => {
       if (!payrollSort.key) {
         const label = monthLabel(record.recordMonth);
         if (label !== lastMonthLabel) {
@@ -1486,13 +1541,12 @@ function renderPayrollTable() {
           const headCell = document.createElement('td');
           headCell.colSpan = 13;
           headCell.className = 'px-4 py-3 text-[10px] font-semibold uppercase tracking-wider text-brand';
-          const monthTotal = monthCounts.get(label);
+          const monthTotal = groups.get(label).length;
           headCell.textContent = `${label} — ${monthTotal} submission${monthTotal === 1 ? '' : 's'}`;
           headRow.appendChild(headCell);
           fragment.appendChild(headRow);
         }
       }
-      grandTotal += values.totalWage;
       const row = document.createElement('tr');
       row.dataset.recordId = record.id;
       row.className = `payroll-record-row group border-b border-line/40 transition-colors hover:bg-panel/40${values.isLombok ? ' bg-warn/[0.03]' : ''}`;
@@ -1543,18 +1597,14 @@ function renderPayrollTable() {
     });
     body.replaceChildren(fragment);
     $('grandTotalWageDisplay').textContent = rupiah(grandTotal);
-    $('grandTotalRecordCount').textContent = `${sorted.length} Submission${sorted.length === 1 ? '' : 's'} Included`;
+    $('grandTotalRecordCount').textContent = `${ordered.length} Submission${ordered.length === 1 ? '' : 's'} Included`;
     const footerRow = document.createElement('tr'); footerRow.className = 'bg-success/10 text-success';
     const footerLabel = document.createElement('td'); footerLabel.colSpan = 10; footerLabel.className = 'p-4 text-right text-[11px] font-extrabold uppercase tracking-wider'; footerLabel.textContent = 'Grand Total Payroll Commitment';
     const footerTotal = makePayrollCell('p-4 font-mono text-sm font-extrabold text-success', rupiah(grandTotal));
-    const footerCount = document.createElement('td'); footerCount.colSpan = 2; footerCount.className = 'p-4 text-[10px] font-normal text-muted'; footerCount.textContent = `${sorted.length} worker(s)`;
+    const footerCount = document.createElement('td'); footerCount.colSpan = 2; footerCount.className = 'p-4 text-[10px] font-normal text-muted'; footerCount.textContent = `${ordered.length} worker(s)`;
     footerRow.append(footerLabel, footerTotal, footerCount); footer.replaceChildren(footerRow);
   }
 
-  if (!payrollParityChecked && payrollWagesLoaded && payrollRecordsLoaded) {
-    payrollParityChecked = true;
-    checkPayrollParity();
-  }
   setBulkPayslipButtonState();
   setExportExcelButtonState();
 }
@@ -1624,6 +1674,7 @@ async function deletePayrollRecord(recordId, workerName, periodFormatted) {
         }, { merge: true });
       }
     });
+    if (historyResult) selectMonth(activeMonth);
     toast(`Record for ${workerName} deleted.`, 'success');
   } catch (err) {
     console.error('deletePayrollRecord error:', err);
@@ -1632,8 +1683,16 @@ async function deletePayrollRecord(recordId, workerName, periodFormatted) {
 }
 function persistAndRender() { writeFilterState(); renderPayrollTable(); }
 const persistAndRenderDebounced = debounce(persistAndRender, 180);
-on($('tablePeriodFilter'), 'change', persistAndRender); on($('tableCategoryFilter'), 'change', persistAndRender); on($('tableSearchInput'), 'input', persistAndRenderDebounced);
-on($('clearPeriodFilterBtn'), 'click', () => { $('tablePeriodFilter').value = ''; persistAndRender(); });
+on($('tablePeriodFilter'), 'change', event => selectMonth(event.target.value));
+on($('tableCategoryFilter'), 'change', persistAndRender); on($('tableSearchInput'), 'input', persistAndRenderDebounced);
+on($('clearPeriodFilterBtn'), 'click', showHistory);
+for (const [id, delta] of [['payrollPrev', -1], ['payrollNext', 1]]) {
+  on($(id), 'click', () => {
+    pager.move(delta);
+    renderPayrollTable();
+    document.querySelector('.payroll-table-scroll').scrollTop = 0;
+  });
+}
 on($('payrollTableHead'), 'click', (event) => {
   const target = event.target instanceof Element ? event.target : null;
   const button = target?.closest('.payroll-sort-button');
@@ -2024,6 +2083,24 @@ async function removeWorkerFromRoster(cat, name) {
 })();
 
 initializeSidebar({ role: state.role, displayName: state.user, currentSection: 'dashboard' });
-on($('overviewMonthFilter'), 'change', renderOverview);
+if (state.isOwner) {
+  selectMonth($('overviewMonthFilter').value);
+  on($('overviewMonthFilter'), 'change', event => selectMonth(event.target.value));
+}
+window.addEventListener('pagehide', () => {
+  months.stop();
+  historyRequest?.abort();
+  unsubAdminInputs?.();
+  for (const sub of subscriptions) sub.stop();
+});
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) return;
+  settingsError = false;
+  rosterReady = false;
+  payrollWagesLoaded = false;
+  for (const sub of subscriptions) sub.stop = sub.start();
+  if (state.isOwner) selectMonth($('overviewMonthFilter').value);
+  else subscribeAdminInputs($('adminInputsMonthFilter')?.value);
+});
 $('overviewAttentionCard')?.addEventListener('click', () => navigateToPayrollTable());
 renderOverview();

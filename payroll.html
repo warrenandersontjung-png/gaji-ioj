@@ -252,8 +252,8 @@
               <span id="exportExcelText" aria-live="polite">Export to Excel (.xlsx)</span>
             </button>
           </div>
-          <span id="downloadAllPayslipsHint" class="sr-only">Downloads payslips for the currently displayed workers.</span>
-          <span id="exportExcelHint" class="sr-only">Exports the currently displayed payroll records to an Excel workbook.</span>
+          <span id="downloadAllPayslipsHint" class="sr-only">Downloads payslips for the matching workers on all pages.</span>
+          <span id="exportExcelHint" class="sr-only">Exports the matching payroll records on all pages to an Excel workbook.</span>
           <div class="flex items-center gap-3">
             <p id="payrollTableResultCount" class="text-xs font-semibold text-muted" role="status" aria-live="polite">Showing 0 of 0</p>
             <button type="button" id="clearPayrollSortBtn" class="hidden rounded-lg px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-brand transition-colors hover:bg-brand/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Clear sort</button>
@@ -286,6 +286,11 @@
             <tfoot id="payrollTableFooter" class="border-t border-line bg-inset text-xs font-bold"></tfoot>
           </table>
         </div>
+        <nav aria-label="Payroll pages" class="flex items-center justify-center gap-3 p-4">
+          <button class="btn btn-ghost" type="button" id="payrollPrev" disabled>Previous</button>
+          <span class="text-xs text-muted" id="payrollPage" aria-live="polite"></span>
+          <button class="btn btn-ghost" type="button" id="payrollNext" disabled>Next</button>
+        </nav>
       </div>
     </section>
     <!-- Worker Roster, Categories & Payroll Rules (Owner Only) -->
