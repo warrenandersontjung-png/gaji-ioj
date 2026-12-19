@@ -111,6 +111,9 @@ export function payrollStore(db, sdk, actor) {
       const oldRef = ref('default_wages', name);
       const newRef = ref('default_wages', newName);
       const wage = (await tx.get(oldRef)).data();
+      if ((rename || move) && (wage?.employeeId || source.employeeIdsByName?.[name])) {
+        throw new Error('Linked employee names and categories are locked until identity cutover.');
+      }
       if (rename && (await tx.get(newRef)).exists()) throw new Error('Destination wage settings already exist.');
       const previous = source.workerRules?.[name] || {};
       const latest = editValues(wage, previous);

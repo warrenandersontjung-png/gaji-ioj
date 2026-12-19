@@ -155,6 +155,14 @@ service cloud.firestore {
     // Legacy-compatible validator for updating `payroll_records`.
     // 30 legacy records lack defaultGajiPokok/uangMakan/insentif/isLombok (and 26 lack
     // kasbonLama/potonganKasbon), so only the 8 always-present fields are required here.
+    // Privileged offline importer owns the binding and snapshot provenance.
+    // Clients can preserve these fields but cannot assert or remove them.
+    function unchangedMetadata() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        'employeeId', 'identitySchemaVersion', 'snapshotStatus', 'snapshotVersion', 'legacyDisplay', 'employeeIdsByName'
+      ]);
+    }
+
     function isValidPayrollRecordUpdate(data) {
       return data.keys().hasAll([
           'workerName',
@@ -167,6 +175,7 @@ service cloud.firestore {
           'timestamp'
         ]) &&
         data.keys().hasOnly([
+          'employeeId', 'identitySchemaVersion',
           'workerName',
           'workerType',
           'recordMonth',
@@ -214,6 +223,7 @@ service cloud.firestore {
     function isValidDefaultWage(data, wageId) {
       return data.keys().size() > 0 &&
         data.keys().hasOnly([
+          'employeeId', 'identitySchemaVersion',
           'workerName',
           'workerType',
           'defaultGajiPokok',
@@ -244,7 +254,7 @@ service cloud.firestore {
     // Validator for roster categories & dynamic rules in `worker_roster`
     function isValidWorkerRoster(data, categoryName) {
       return data.keys().hasAll(['category', 'workers']) &&
-        data.keys().hasOnly(['category', 'workers', 'rules', 'workerRules', 'updatedAt']) &&
+        data.keys().hasOnly(['category', 'workers', 'rules', 'workerRules', 'updatedAt', 'employeeIdsByName', 'identitySchemaVersion']) &&
         data.category is string &&
         data.category.size() >= 1 &&
         data.category.size() <= 50 &&
@@ -271,6 +281,7 @@ service cloud.firestore {
           'timestamp'
         ]) &&
         data.keys().hasOnly([
+          'employeeId', 'identitySchemaVersion',
           'workerName',
           'workerType',
           'recordMonth',
@@ -406,15 +417,20 @@ service cloud.firestore {
     // 2. Department Worker Roster, Categories & Dynamic Rules
     match /worker_roster/{categoryName} {
       allow read: if isOwner() || (isStaff() && inMyCategories(categoryName));
-      allow create, update: if isOwner() && isValidWorkerRoster(request.resource.data, categoryName);
-      allow delete: if isOwner();
+      allow create: if isOwner() && !request.resource.data.keys().hasAny(['employeeIdsByName','identitySchemaVersion'])
+        && isValidWorkerRoster(request.resource.data, categoryName);
+      allow update: if isOwner() && unchangedMetadata() && isValidWorkerRoster(request.resource.data, categoryName)
+        && request.resource.data.workers.hasAll(resource.data.get('employeeIdsByName', {}).keys());
+      allow delete: if isOwner() && !('employeeIdsByName' in resource.data);
     }
 
     // 3. Default Wages & Loan Configuration (Owner only)
     match /default_wages/{wageId} {
       allow read: if isOwner();
-      allow create, update: if isOwner() && isValidDefaultWage(request.resource.data, wageId);
-      allow delete: if isOwner();
+      allow create: if isOwner() && !request.resource.data.keys().hasAny(['employeeId','identitySchemaVersion'])
+        && isValidDefaultWage(request.resource.data, wageId);
+      allow update: if isOwner() && unchangedMetadata() && isValidDefaultWage(request.resource.data, wageId);
+      allow delete: if isOwner() && !('employeeId' in resource.data);
     }
 
     // 4. Monthly Payroll Records (Owner only)
@@ -424,11 +440,12 @@ service cloud.firestore {
       allow read: if isOwner();
       allow create: if isOwner() && isValidPayrollRecord(request.resource.data)
         && recordId == request.resource.data.workerName + '__' + request.resource.data.recordMonth;
-      allow update: if isOwner() && isValidPayrollRecordUpdate(request.resource.data)
+      allow update: if isOwner() && unchangedMetadata() && !('snapshotStatus' in resource.data)
+        && isValidPayrollRecordUpdate(request.resource.data)
         && request.resource.data.workerName == resource.data.workerName
         && request.resource.data.workerType == resource.data.workerType
         && request.resource.data.recordMonth == resource.data.recordMonth;
-      allow delete: if isOwner();
+      allow delete: if isOwner() && !('employeeId' in resource.data) && !('snapshotStatus' in resource.data);
     }
 
     // Serialize roster name allocations across owner sessions.
@@ -462,7 +479,7 @@ service cloud.firestore {
     match /payroll_inputs/{inputId} {
       allow get: if isOwner() || (isStaff() && (resource == null || resource.data.submittedByUid == request.auth.uid));
       allow list: if isOwner() || (isStaff() && resource.data.submittedByUid == request.auth.uid);
-      allow create: if canUseCategory(request.resource.data.workerType)
+      allow create: if !request.resource.data.keys().hasAny(['employeeId','identitySchemaVersion']) && canUseCategory(request.resource.data.workerType)
         && isValidPayrollInput(request.resource.data)
         && eligibleInput(request.resource.data)
         && markedInput(request.resource.data, inputId)
@@ -470,7 +487,7 @@ service cloud.firestore {
         && inputId == request.resource.data.workerName + '__' + request.resource.data.recordMonth
         && request.resource.data.status == 'pending'
         && request.resource.data.submittedByUid == request.auth.uid;
-      allow update: if isOwner() ||
+      allow update: if unchangedMetadata() && (isOwner() ||
         (isStaff() && resource.data.submittedByUid == request.auth.uid
           && inMyCategories(resource.data.workerType)
           && resource.data.status == 'pending'
@@ -480,7 +497,7 @@ service cloud.firestore {
           && request.resource.data.recordMonth == resource.data.recordMonth
           && request.resource.data.submittedByUid == resource.data.submittedByUid
           && eligibleInput(request.resource.data)
-          && isValidPayrollInput(request.resource.data));
+          && isValidPayrollInput(request.resource.data)));
       allow delete: if isOwner() ||
         (isStaff() && resource.data.submittedByUid == request.auth.uid
           && inMyCategories(resource.data.workerType)

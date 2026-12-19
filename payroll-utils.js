@@ -53,7 +53,24 @@ export function getEffectiveWorkerConfig(rosterDoc, workerName) {
   };
 }
 
+export const displayAmounts = ['defaultGajiPokok', 'uangMakan', 'insentif', 'kasbonLama', 'potonganKasbon', 'kasbonKantor'];
+
+export function recordSettings(record, settings = {}) {
+  if (!record.snapshotStatus) return settings;
+  const frozen = record.legacyDisplay?.amounts || {};
+  if (displayAmounts.some(k => !Number.isFinite(record[k] ?? frozen[k]))) {
+    throw new Error('Historical amounts unavailable. Review this payslip.');
+  }
+  return frozen;
+}
+
 export function getRecordWorkerConfig(record, rosterDocs = {}) {
+  if (record?.snapshotStatus) {
+    if (record.legacyDisplay?.config) return record.legacyDisplay.config;
+    if (!Array.isArray(record.appliedRules) || !record.ruleFlags) {
+      throw new Error('Historical rules unavailable. Review this payslip.');
+    }
+  }
   if (Array.isArray(record?.appliedRules)) {
     const flags = record.ruleFlags || {};
     const isLombok = Boolean(record.isLombok || flags.isLombok);
@@ -84,6 +101,7 @@ export function isKerajinanEligible(record, workerConfig = null) {
 }
 
 export function resolveLoan(record = {}, settings = {}) {
+  settings = recordSettings(record, settings);
   const kasbonLama = Math.max(
     0,
     Number(record.kasbonLama !== undefined ? record.kasbonLama : settings.kasbonLama) || 0
@@ -106,7 +124,8 @@ export function resolveLoan(record = {}, settings = {}) {
 }
 
 export function calculateRuleBreakdown(record = {}, settings = {}, workerConfig = null) {
-  const cfg = workerConfig || getRecordWorkerConfig(record, {});
+  settings = recordSettings(record, settings);
+  const cfg = record.snapshotStatus ? getRecordWorkerConfig(record) : workerConfig || getRecordWorkerConfig(record, {});
   const m = record.metrics || {};
 
   const baseSalary = cfg.excludeBaseSalary

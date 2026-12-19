@@ -19,7 +19,7 @@ import {
   slugifyRuleId,
   normalizeRule,
   getEffectiveWorkerConfig,
-  getRecordWorkerConfig,
+  getRecordWorkerConfig, recordSettings,
   isLombokWorker,
   isKerajinanEligible,
   resolveLoan,
@@ -916,7 +916,7 @@ async function downloadAllPayslips() {
       const record = records[index];
       setBulkPayslipButtonState({ working: true, current: index + 1, total: records.length });
       try {
-        const settings = wages[record.workerName] || {};
+        const settings = recordSettings(record, wages[record.workerName]);
         const workerCfg = getRecordWorkerConfig(record, rosterDocs);
         const loan = resolveLoan(record, settings);
         const payload = { ...settings, ...record, ...loan, appliedRules: workerCfg.rules, ruleFlags: { isLombok: workerCfg.isLombok, excludeBaseSalary: workerCfg.excludeBaseSalary, excludeInsentif: workerCfg.excludeInsentif, excludeKerajinan: workerCfg.excludeKerajinan }, isLombok: isLombokWorker(record, workerCfg), totalWage: calculateTotalWage(record, settings, workerCfg) };
@@ -1327,7 +1327,7 @@ let payrollSort = readPayrollTableSort();
 const expandedPayrollRows = new Set();
 
 function getPayrollTableValues(record) {
-  const settings = state.wages[record.workerName] || {};
+  const settings = recordSettings(record, state.wages[record.workerName]);
   const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
   const breakdown = calculateRuleBreakdown(record, settings, workerCfg);
   const { potonganKasbon, kasbonKantor, sisaKasbon } = breakdown.loan;
@@ -1639,7 +1639,7 @@ if (state.isOwner) {
 
 function openPayslip(record) {
   if (!state.isOwner) return;
-  const settings = state.wages[record.workerName] || {};
+  const settings = recordSettings(record, state.wages[record.workerName]);
   const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
   const loan = resolveLoan(record, settings);
   const payload = { ...settings, ...record, ...loan, appliedRules: workerCfg.rules, ruleFlags: { isLombok: workerCfg.isLombok, excludeBaseSalary: workerCfg.excludeBaseSalary, excludeInsentif: workerCfg.excludeInsentif, excludeKerajinan: workerCfg.excludeKerajinan }, isLombok: isLombokWorker(record, workerCfg), totalWage: calculateTotalWage(record, settings, workerCfg) };

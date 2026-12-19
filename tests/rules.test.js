@@ -531,3 +531,29 @@ test('audit: payslip edits and roster membership changes require the matching do
   await assertSucceeds(change('roster.add', 'worker_roster', ALLOWED_CAT, { workers: ['Test Worker 1', 'New'] }));
   await assertSucceeds(change('roster.remove', 'worker_roster', ALLOWED_CAT, { workers: ['Test Worker 1'] }));
 });
+
+test('offline bindings survive normal edits and clients cannot forge snapshot provenance', async () => {
+  const db = testEnv.authenticatedContext(OWNER_UID).firestore();
+  const admin = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const link = { employeeId: 'emp_demo', identitySchemaVersion: 1 };
+  const path = 'payroll_records/linked';
+  await testEnv.withSecurityRulesDisabled(async ctx => {
+    const store = ctx.firestore();
+    await setDoc(doc(store, path), validRecordPayload(link));
+    await setDoc(doc(store, 'payroll_records/frozen'), validRecordPayload({
+      ...link, snapshotStatus: 'legacy_snapshot_incomplete', snapshotVersion: 1
+    }));
+  });
+  const ref = doc(db, path);
+  await assertSucceeds(updateDoc(ref, { insentif: 42 }));
+  await assertFails(updateDoc(doc(admin, path), { insentif: 42 }));
+  await assertFails(updateDoc(ref, { employeeId: 'other' }));
+  await assertFails(setDoc(ref, validRecordPayload()));
+  await assertFails(deleteDoc(ref));
+  for (const snapshotStatus of ['complete','legacy_snapshot_verified','review_required','fake']) {
+    await assertFails(updateDoc(ref, { snapshotStatus, snapshotVersion: 1 }));
+  }
+  await assertSucceeds(getDoc(doc(db, 'payroll_records/frozen')));
+  await assertFails(updateDoc(doc(db, 'payroll_records/frozen'), { insentif: 0 }));
+  await assertFails(setDoc(doc(db, 'payroll_records/Test Worker 1__2026-10'), validRecordPayload(link)));
+});

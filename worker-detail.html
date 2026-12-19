@@ -297,7 +297,7 @@
     const returnBtn  = $('returnBtn'), editBtn = $('editRecordBtn');
 
     if (returnBtn) returnBtn.href = 'payroll.html#table';
-    if (role === 'owner' && editBtn) editBtn.classList.remove('hidden');
+    if (role === 'owner' && !data?.snapshotStatus && editBtn) editBtn.classList.remove('hidden');
 
     function parseYm(ym) {
       if (!ym) return null;
@@ -706,6 +706,7 @@
           };
 
           const moving = targetRef.id !== oldRecordRef.id;
+          if (oldRec.snapshotStatus || (moving && oldRec.employeeId)) throw new Error('Linked payroll history is locked.');
           if (!moving && !changedFields(oldRec, updatedFields).length) return;
           audit(transaction, moving ? 'payroll.move' : 'payroll.edit', 'payroll_records', targetRef.id, oldRec, updatedFields);
           if (moving) {

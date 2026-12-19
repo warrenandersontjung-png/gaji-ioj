@@ -178,3 +178,15 @@ test('audit logs only approved changed field names and actor identity, never raw
     changedFields: ['allowedCategories'], timestamp: 42
   });
 });
+
+test('snapshot versions preserve frozen display and never substitute live settings', () => {
+  const amounts = {...wage, uangMakan:10, insentif:20, kasbonKantor:5};
+  const config = getEffectiveWorkerConfig(roster,'Alice');
+  const baseline = calculateRuleBreakdown({},amounts,config);
+  for (const snapshotStatus of ['review_required','legacy_snapshot_incomplete','legacy_snapshot_verified','complete']) {
+    const row = {snapshotStatus, snapshotVersion:1, employeeId:'emp_example', identitySchemaVersion:1,
+      legacyDisplay:{amounts,config}};
+    assert.deepEqual(calculateRuleBreakdown(row,{defaultGajiPokok:999999},{rules:[]}),baseline);
+    assert.throws(() => calculateRuleBreakdown({...row,legacyDisplay:undefined},amounts,config), /Historical/);
+  }
+});

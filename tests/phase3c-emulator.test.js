@@ -73,3 +73,62 @@ test('synthetic ID and evidence backfill is repeatable and reversible to exact p
     await env.cleanup();
   }
 });
+
+import { getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { prepare } from '../scripts/phase3c-reconcile.js';
+import { rehearse } from '../scripts/phase3c-apply-emulator.js';
+
+test('approved additive rehearsal preserves history and loans, rolls back, rejects stale versions', async () => {
+  const host = process.env.FIRESTORE_EMULATOR_HOST;
+  try {
+    for (const bad of ['', 'localhost.example:8080', '127.0.0.1:8080@remote']) {
+      process.env.FIRESTORE_EMULATOR_HOST = bad;
+      await assert.rejects(rehearse('apply'), /Local FIRESTORE/);
+    }
+  } finally { process.env.FIRESTORE_EMULATOR_HOST = host; }
+  assert.match(host, /^(127\.0\.0\.1|localhost):8080$/);
+  const env = await initializeTestEnvironment({projectId:'demo-phase3c-rehearsal',firestore:{host:'127.0.0.1',port:8080}});
+  try {
+    await env.clearFirestore();
+    await env.withSecurityRulesDisabled(async ctx => {
+      const db = ctx.firestore();
+      const seed = fixture();
+      seed.payroll_records.legacy.workerType = 'Previous';
+      seed.worker_roster.Sales.workers.push('Missing');
+      seed.default_wages.Missing = {...wages};
+      seed.default_wages.Former = {...wages};
+      seed.payroll_records.old = {...seed.payroll_records.legacy, workerName:'Former'};
+      const raw = JSON.stringify(backup(seed));
+      const {manifest} = prepare(raw);
+      assert.deepEqual(manifest.entries.map(e => e.requiredResolution).sort(),
+        ['confirm_inactive','confirm_missing_profile','confirm_transfer']);
+      for (const e of manifest.entries) {
+        e.approvalStatus = 'approved';
+        e.resolution = e.requiredResolution;
+      }
+      for (const [key,rows] of Object.entries(seed)) {
+        for (const [id,row] of Object.entries(rows)) await setDoc(doc(db,key,id),row);
+      }
+      const run = action => rehearse(action,raw,manifest,manifest.backupSha256);
+      await assert.rejects(rehearse('apply',raw,manifest,'bad'), /checksum/);
+      assert.deepEqual(await run('apply'), {changed:true,applied:true,parity:true,records:3,wages:3});
+      const ref = doc(db,'payroll_records/legacy');
+      const frozen = (await getDoc(ref)).data();
+      assert.equal(frozen.snapshotStatus,'legacy_snapshot_incomplete');
+      assert.equal(frozen.workerType,'Previous');
+      assert.equal(calculateTotalWage(frozen,{defaultGajiPokok:999}, {rules:[]}),
+        calculateTotalWage(seed.payroll_records.legacy,wages));
+      assert.equal((await run('verify')).parity,true);
+      assert.equal((await run('apply')).changed,false);
+      assert.equal((await run('rollback')).applied,false);
+      assert.equal((await run('verify')).applied,false);
+      assert.equal((await getDoc(ref)).data().employeeId,undefined);
+      await run('apply');
+      await updateDoc(ref,{workerType:'Changed'});
+      await assert.rejects(run('rollback'), /Conflict/);
+      await updateDoc(ref,{workerType:'Previous'});
+      await assert.rejects(run('rollback'), /Conflict/);
+      assert.ok((await getDoc(ref)).data().employeeId);
+    });
+  } finally { await env.clearFirestore(); await env.cleanup(); }
+});

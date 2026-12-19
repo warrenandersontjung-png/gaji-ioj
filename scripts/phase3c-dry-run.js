@@ -27,7 +27,7 @@ function unpack(value) {
   if ('integerValue' in value) return Number(value.integerValue);
   return value.stringValue ?? value.booleanValue ?? value.doubleValue ?? null;
 }
-function fields(raw) {
+export function fields(raw) {
   requireShape(map(raw));
   return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, unpack(value)]));
 }
@@ -55,7 +55,7 @@ function loadCollections({ root, collections }) {
   return { table: key => tables.get(key) ?? new Map(), documentCount, tables };
 }
 
-function missingSnapshot(data) {
+export function missingSnapshot(data) {
   const missing = [];
   if (!Array.isArray(data.appliedRules) || data.appliedRules.some(rule =>
     !map(rule) || !canonical(rule.id) || !['fixed', 'percentage', 'per_unit', 'insentif_override'].includes(rule.type) ||
