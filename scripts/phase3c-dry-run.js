@@ -67,7 +67,7 @@ function missingSnapshot(data) {
   return missing;
 }
 
-export function analyzeBackup(backup) {
+export function analyzeBackup(backup, onCandidate) {
   const { table, documentCount, tables } = loadCollections(backup);
   const ref = (...parts) => hash('phase3c-v1', backup.root, ...parts).slice(0, 32);
   const groups = new Map();
@@ -87,7 +87,7 @@ export function analyzeBackup(backup) {
       return;
     }
     if (!groups.has(key)) groups.set(key, []);
-    const row = { source, handle, name, category, employeeId };
+    const row = { source, handle, name, category, employeeId, id, slot };
     groups.get(key).push(row);
     if (employeeId != null) {
       if (typeof employeeId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(employeeId)) {
@@ -128,6 +128,7 @@ export function analyzeBackup(backup) {
       }
       if (!row) continue;
       row.month = data.recordMonth;
+      if (source === 'payroll_inputs') row.status = data.status;
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month)) issue(source, 'invalidMonth', row.handle);
       if (source === 'payroll_inputs' && data.status === 'finalized') {
         const target = table('payroll_records').get(data.finalizedRecordId);
@@ -178,6 +179,8 @@ export function analyzeBackup(backup) {
     }
     const refs = rows.map(({ source, handle }) => ({ source, handle })).sort(byHandle);
     const held = blocked.has(handle) || refs.some(r => blocked.has(r.handle));
+    // Private reconciliation can inspect evidence without exposing it in --plan.
+    onCandidate?.({ handle, key, proposed, rows: rows.sort(byHandle), held });
     mapping.push({ handle, employeeId: held ? null : proposed, refs });
   }
   const anomalies = new Map();
