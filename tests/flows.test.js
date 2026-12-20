@@ -604,3 +604,52 @@ test('owner payroll pages use stable Firestore cursors, cover an exact multiple 
     feed.stop();
   }
 });
+
+// Run the actual browser transaction without bootstrapping the dashboard DOM.
+async function saveLinkedRoster(patch, action) {
+  const db = fixture.owner.db;
+  const category = 'Linked';
+  const initial = {
+    category, workers: ['DemoOne', 'DemoTwo'],
+    employeeIdsByName: { DemoOne: 'emp_1', DemoTwo: 'emp_2' },
+    identitySchemaVersion: 1, workerRules: { DemoOne: { excludeInsentif: true } },
+    rules: [{ id: 'units', label: 'Units', type: 'per_unit', rate: 10 }]
+  };
+  await testEnv.withSecurityRulesDisabled(ctx =>
+    setDoc(doc(ctx.firestore(), 'worker_roster', category), initial));
+
+  const source = fs.readFileSync('script.js', 'utf8');
+  const transaction = source.match(/^async function saveRosterDoc\([\s\S]*?^\}/m);
+  assert.ok(transaction, 'Expected the app roster save handler');
+  const save = new Function('db', 'store', 'doc', 'runTransaction', 'serverTimestamp', 'toast',
+    '"use strict"; return ' + transaction[0])(
+    db, payrollStore(db, firestore, ownerActor()), doc, runTransaction, serverTimestamp, assert.fail
+  );
+  const result = await save(category, patch);
+  assert.equal(result.ok, true);
+  const ref = doc(db, 'worker_roster', category);
+  const saved = (await firestore.getDocFromServer(ref)).data();
+  assert.deepEqual(saved.employeeIdsByName, initial.employeeIdsByName);
+  assert.equal(saved.identitySchemaVersion, initial.identitySchemaVersion);
+  assert.deepEqual(saved.workerRules, initial.workerRules);
+  const logs = await getDocs(collection(db, 'audit_logs'));
+  assert.deepEqual(logs.docs.map(d => d.data().action), [action]);
+  return { initial, saved };
+}
+
+test('saveRosterDoc adds an employee without losing existing identity links', async () => {
+  const { initial, saved } = await saveLinkedRoster(
+    row => ({ workers: [...row.workers, 'DemoThree'] }), 'roster.add'
+  );
+  assert.deepEqual(saved.workers, [...initial.workers, 'DemoThree']);
+  assert.deepEqual(saved.rules, initial.rules);
+});
+
+test('saveRosterDoc changes category rules without losing existing identity links', async () => {
+  const bonus = { id: 'bonus', label: 'Bonus', type: 'fixed', rate: 150 };
+  const { initial, saved } = await saveLinkedRoster(
+    row => ({ rules: [...row.rules, bonus] }), 'category.edit'
+  );
+  assert.deepEqual(saved.rules, [...initial.rules, bonus]);
+  assert.deepEqual(saved.workers, initial.workers);
+});

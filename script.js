@@ -1878,6 +1878,8 @@ async function saveRosterDoc(cat, updater, { mode = 'update' } = {}) {
       const patch = typeof updater === 'function' ? updater(existing) : updater;
       if (patch === null || patch === undefined) return null;
       const payload = {
+        // Preserve identity metadata from the latest transaction read on replacement.
+        ...existing,
         category: cat,
         workers: Array.isArray(patch.workers) ? patch.workers : (Array.isArray(existing.workers) ? existing.workers : []),
         rules: Array.isArray(patch.rules) ? patch.rules : (Array.isArray(existing.rules) ? existing.rules : []),
