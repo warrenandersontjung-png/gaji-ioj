@@ -26,7 +26,7 @@ async function serve(t) {
     const types = {js:'text/javascript', html:'text/html', css:'text/css', svg:'image/svg+xml'};
     if (!/^[\w-]+\.(js|html|css|svg)$/.test(name)) return res.writeHead(404).end();
     res.setHeader('Content-Type', types[name.split('.').pop()] + '; charset=utf-8');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:9099 http://127.0.0.1:8080");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://127.0.0.1:9099 http://127.0.0.1:8080");
     if (name === 'sdk.js') return res.end(sdk.outputFiles[0].text);
     let body;
     try { body = readFileSync(name, 'utf8'); } catch { return res.writeHead(404).end(); }
