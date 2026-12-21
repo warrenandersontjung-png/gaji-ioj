@@ -3,6 +3,30 @@ import assert from 'node:assert/strict';
 import { calculateRuleBreakdown, getEffectiveWorkerConfig, resolveLoan } from '../payroll-utils.js';
 import { editValues, mergeDraft, payrollStore, trustedPayroll, validateName, validateRules } from '../payroll-transactions.js';
 
+test('characterize mixed earnings, rounding, snapshot fallback and loan caps', () => {
+  const appliedRules = [
+    { id: 'piece', type: 'per_unit', rate: 2 },
+    { id: 'share', type: 'percentage', rate: 50 },
+    { id: 'fixed', type: 'fixed', rate: 1 },
+    { id: 'special', type: 'insentif_override' }
+  ];
+  for (const [balance, requested, expected] of [[0, 1, 0], [2, 5, 2], [5, 2, 2], [3, 3, 3]]) {
+    const row = {
+      ...wage, insentif: 0, uangMakan: 0, appliedRules, ruleFlags:{}, metrics:{piece:3,share:3,special:4},
+      kasbonLama:balance, potonganKasbon:requested, kasbonKantor:1
+    };
+    const result = calculateRuleBreakdown(row);
+    assert.deepEqual(result.ruleItems.map(item => item.amount), [6, 2, 1]);
+    assert.equal(result.totalEarnings, wage.defaultGajiPokok + 13);
+    assert.equal(result.netPay, wage.defaultGajiPokok + 12 - expected);
+    assert.equal(result.loan.sisaKasbon, balance - expected);
+    const frozen = { ...row, snapshotStatus:'legacy_snapshot_incomplete',
+      legacyDisplay:{ amounts:{defaultGajiPokok:row.defaultGajiPokok}, config:result.config } };
+    delete frozen.defaultGajiPokok;
+    assert.deepEqual(calculateRuleBreakdown(frozen, {defaultGajiPokok:0}), result);
+  }
+});
+
 const fixed = { id: 'allowance', type: 'fixed', rate: 100 };
 const roster = { category: 'A', workers: ['Alice'], rules: [fixed] };
 const wage = { kasbonLama: 500, potonganKasbon: 100, defaultGajiPokok: 1000 };
