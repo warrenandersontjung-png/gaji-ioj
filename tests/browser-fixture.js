@@ -16,7 +16,18 @@ const authURL = 'http://127.0.0.1:9099';
 async function serve(t) {
   const sdk = await build({
     stdin: {
-      contents: 'export * from "firebase/app"; export * from "firebase/auth"; export * from "firebase/firestore";',
+      // Route every Auth instance, including Team's secondary account creator.
+      contents: `
+        export * from "firebase/app";
+        export * from "firebase/auth";
+        export * from "firebase/firestore";
+        import { getAuth as sdkAuth, connectAuthEmulator } from "firebase/auth";
+        export function getAuth(app) {
+          const auth = sdkAuth(app);
+          if (!auth.emulatorConfig) connectAuthEmulator(auth, "${authURL}", {disableWarnings:true});
+          return auth;
+        }
+      `,
       resolveDir: process.cwd()
     },
     bundle: true, format: 'esm', write: false
@@ -37,10 +48,9 @@ async function serve(t) {
       const end = body.indexOf('try {', start);
       if (start < 0 || end < start) return res.writeHead(500).end();
       body = body.slice(0, start) +
-        "import { connectAuthEmulator, connectFirestoreEmulator } from './sdk.js';\n" +
+        "import { connectFirestoreEmulator } from './sdk.js';\n" +
         'export const firebaseConfig = ' + JSON.stringify({projectId, authDomain:'localhost', apiKey:'demo'}) + ';\n' +
         'export const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);\n' +
-        "connectAuthEmulator(auth, 'http://127.0.0.1:9099', {disableWarnings:true});\n" +
         "connectFirestoreEmulator(db, '127.0.0.1', 8080);\n" + body.slice(end);
     }
     res.end(body);
@@ -78,6 +88,12 @@ export async function localApp(t) {
     const {localId} = await res.json();
     await seed(db => setDoc(doc(db,'roles',localId),{role,displayName:role,allowedCategories:['Synthetic']}));
     const page = await browser.newPage({serviceWorkers:'block',viewport:{width,height:844}});
+    const allowed = new Set([url, authURL, 'http://127.0.0.1:8080']);
+    await page.route('**/*', route => {
+      if (allowed.has(new URL(route.request().url()).origin)) return route.continue();
+      errors.push('Blocked a request outside the local test origins');
+      return route.abort();
+    });
     page.setDefaultTimeout(10000);
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(url + '/index.html');

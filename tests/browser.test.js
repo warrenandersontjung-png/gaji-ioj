@@ -5,6 +5,34 @@ import { randomUUID } from 'node:crypto';
 import { doc, setDoc, getDocFromServer } from 'firebase/firestore';
 import { calculateTotalWage } from '../payroll-utils.js';
 
+test('Team creates and revokes synthetic access without replacing the owner session', async t => {
+  const {seed, login, errors, url} = await localApp(t);
+  const category = 'Synthetic';
+  await seed(db => setDoc(doc(db, 'worker_roster', category), { category, workers: [] }));
+  const owner = await login('owner', 1440);
+  await owner.goto(url + '/team.html');
+  const label = randomUUID(), password = randomUUID();
+  await owner.fill('#newEmail', randomUUID() + '@example.test');
+  await owner.fill('#newDisplayName', label);
+  await owner.fill('#newPassword', password);
+  await owner.fill('#confirmPassword', password);
+  await owner.getByRole('checkbox', {name: category}).check();
+  await owner.click('#createUserForm button[type=submit]');
+  await expect(owner.locator('#teamMessage')).toContainText('Admin account and role created');
+  const account = owner.locator('#rolesList article').filter({hasText:label});
+  await expect(account).toContainText(category);
+  await expect(owner.locator('#newPassword')).toHaveValue('');
+  await owner.reload();
+  await expect(owner.locator('#activeUserBadge')).toContainText('owner');
+  owner.once('dialog', dialog => dialog.accept());
+  await account.getByRole('button', {name: /Remove access/}).click();
+  await expect(owner.locator('#teamMessage')).toContainText('Role access removed');
+  await owner.reload();
+  await expect(owner.locator('#rolesList')).toContainText('owner');
+  await expect(account).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('posting, correcting and deleting in the UI reconcile the running loan exactly', async t => {
   const { seed, login, errors } = await localApp(t);
   const category = 'Synthetic', worker = randomUUID();
