@@ -1,12 +1,21 @@
 import { auditWriter, changedFields } from './audit-log.js';
 
 // Time only named stages. Never put identity or query results into User Timing.
-export async function measureTeam(stage, load) {
-  const start = performance.now();
+export async function measureTeam(stage, load, timing = globalThis.performance) {
+  let start;
+  try {
+    start = timing.now();
+  } catch {
+    return load();
+  }
   try {
     return await load();
   } finally {
-    performance.measure('team:' + stage, { start });
+    try {
+      timing.measure('team:' + stage, { start });
+    } catch {
+      // Optional diagnostics must never replace an authorization or data result.
+    }
   }
 }
 
