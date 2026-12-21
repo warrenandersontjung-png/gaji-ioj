@@ -842,7 +842,7 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
   }
 
   /* Keep off-screen links out of the keyboard navigation order. */
-  .portal-sidebar[aria-hidden="true"] {
+  .portal-sidebar:not(.is-open) {
     visibility: hidden;
   }
 
