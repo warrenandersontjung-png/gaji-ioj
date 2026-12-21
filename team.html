@@ -86,7 +86,7 @@
 
   <script type="module">
     import { auth, db, firebaseConfig, requireRole, logout } from "./firebase-init.js";
-    import { changeAdmin, splitCategories } from './team-access.js';
+    import { changeAdmin, splitCategories, measureTeam, loadTeam } from './team-access.js';
     import { initializeSidebar } from "./sidebar.js";
     import { initializeApp, getApp, getApps } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
     import {
@@ -206,7 +206,7 @@
     $('themeIconSun').classList.toggle('hidden', !initialLightTheme);
     $('themeIconMoon').classList.toggle('hidden', initialLightTheme);
 
-    const { user, role, displayName } = await requireRole(['owner']);
+    const { user, role, displayName } = await measureTeam('authorization', () => requireRole(['owner']));
     $('activeUserBadge').textContent = `${displayName || user.email || 'Owner'} · ${role}`;
     document.body.classList.remove('hidden');
     $('exitSessionBtn').addEventListener('click', () => { logout(); });
@@ -219,7 +219,7 @@
     }
     setLoadingText($('rolesList'), 'Loading team access…');
 
-    function renderRoles(roles = cachedRoles) {
+    function renderRoles(roles = cachedRoles, preview = false) {
       const list = $('rolesList');
       list.replaceChildren();
       if (!roles.length) {
@@ -272,7 +272,9 @@
         actions.className = 'flex flex-wrap gap-2';
         row.append(display, roleText, categoryText, actions);
 
-        if (!isSelf && isAdmin) {
+        if (preview && !isSelf && isAdmin) {
+          actions.textContent = 'Checking categories…';
+        } else if (!isSelf && isAdmin) {
           const editButton = document.createElement('button');
           editButton.type = 'button';
           editButton.className = 'btn btn-ghost !px-3 !py-2 text-[10px]';
@@ -458,13 +460,14 @@
       }
     });
 
-    const [categoriesResult, rolesResult] = await Promise.allSettled([loadCategories(), loadRoles(false)]);
+    const [categoriesResult, rolesResult] = await loadTeam(
+      loadCategories, () => loadRoles(false), preview => renderRoles(cachedRoles, preview)
+    );
     if (categoriesResult.status === 'rejected') {
       message('Cannot verify categories. Reload Team before assigning access. ' + errorMessage(categoriesResult.reason), true);
       setLoadingText($('newCategoryList'), 'Category verification failed.');
     }
-    if (rolesResult.status === 'fulfilled') renderRoles();
-    else setLoadingText($('rolesList'), 'Could not load team roles: ' + errorMessage(rolesResult.reason));
+    if (rolesResult.status === 'rejected') setLoadingText($('rolesList'), 'Could not load team roles: ' + errorMessage(rolesResult.reason));
   </script>
 </body>
 </html>

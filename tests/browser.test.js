@@ -77,7 +77,7 @@ test('posting, correcting and deleting in the UI reconcile the running loan exac
 });
 
 test('local login, theme persistence and role navigation at desktop and phone widths', async t => {
-  const {login, errors} = await localApp(t);
+  const {login, errors, url} = await localApp(t);
   const owner = await login('owner', 1440);
   await expect(owner.locator('html')).toHaveClass(/light/);
   await expect(owner.locator('[data-section="roster"]')).toBeVisible();
@@ -85,5 +85,10 @@ test('local login, theme persistence and role navigation at desktop and phone wi
   await expect(admin.locator('html')).not.toHaveClass(/light/);
   await expect(admin.locator('[data-section="roster"]')).toHaveCount(0);
   await expect(admin.locator('#payrollForm')).toBeVisible();
+  await owner.goto(url + '/team.html');
+  await expect(owner.locator('#rolesList')).toContainText('admin');
+  await expect(owner.locator('#rolesList').getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
+  const timings = await owner.evaluate(() => performance.getEntriesByType('measure').map(entry => entry.name));
+  expect(timings).toEqual(expect.arrayContaining(['team:authorization','team:categories','team:roles']));
   expect(errors).toEqual([]);
 });

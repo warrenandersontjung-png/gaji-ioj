@@ -1,5 +1,28 @@
 import { auditWriter, changedFields } from './audit-log.js';
 
+// Time only named stages. Never put identity or query results into User Timing.
+export async function measureTeam(stage, load) {
+  const start = performance.now();
+  try {
+    return await load();
+  } finally {
+    performance.measure('team:' + stage, { start });
+  }
+}
+
+// Show a read-only preview while the independent roster query is outstanding.
+// Wait for both before showing the same controls as the original settled view.
+export async function loadTeam(categories, roles, render) {
+  let waiting = true;
+  const roster = measureTeam('categories', categories).finally(() => { waiting = false; });
+  const accounts = measureTeam('roles', roles).then(() => {
+    if (waiting) render(true);
+  });
+  const results = await Promise.allSettled([roster, accounts]);
+  if (results[1].status === 'fulfilled') render(false);
+  return results;
+}
+
 export function splitCategories(selected, current) {
   const valid = new Set(current);
   return {
