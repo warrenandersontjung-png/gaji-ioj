@@ -3,8 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:rules": "firebase emulators:exec --only firestore \"node --test tests/rules.test.js\"",
-    "test:flows": "firebase emulators:exec --only auth,firestore \"node --test tests/flows.test.js tests/phase3c-emulator.test.js\"",
+    "test:browser": "firebase emulators:exec --project demo-overnight --only auth,firestore \"node --test tests/browser.test.js\"",
+    "test:emulators": "firebase emulators:exec --project demo-overnight --only auth,firestore \"node --test --test-concurrency=1 tests/rules.test.js tests/flows.test.js tests/phase3c-emulator.test.js tests/browser.test.js\"",
+    "test:rules": "firebase emulators:exec --project demo-overnight --only firestore \"node --test tests/rules.test.js\"",
+    "test:flows": "firebase emulators:exec --project demo-overnight --only auth,firestore \"node --test tests/flows.test.js tests/phase3c-emulator.test.js\"",
     "phase3c:emulator": "node scripts/phase3c-apply-emulator.js",
     "phase3c:reconcile": "node scripts/phase3c-reconcile.js",
     "phase3c:dry-run": "node scripts/phase3c-dry-run.js",
@@ -14,6 +16,8 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^3.0.4",
+    "@playwright/test": "^1.66.1",
+    "esbuild": "^0.28.2",
     "firebase": "10.8.0",
     "firebase-tools": "^13.0.0",
     "tailwindcss": "3.4.17"

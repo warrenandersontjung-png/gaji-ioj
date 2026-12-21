@@ -36,7 +36,7 @@ import {
   where
 } from 'firebase/firestore';
 
-const PROJECT_ID = 'payroll-tracker-55409';
+const PROJECT_ID = 'demo-overnight';
 const HOST = '127.0.0.1';
 const AUTH_PORT = 9099;
 const FIRESTORE_PORT = 8080;

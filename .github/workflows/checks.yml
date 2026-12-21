@@ -1,0 +1,29 @@
+name: Local payroll checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_CLI_DISABLE_UPDATE_CHECK: 'true'
+      NO_GCE_CHECK: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run check:css
+      - run: npm run test:unit
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Rules, flows, local rehearsal and Chromium
+        run: npm run test:emulators
