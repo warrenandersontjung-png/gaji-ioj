@@ -81,7 +81,7 @@
           <svg class="h-4 w-4 transition-transform group-hover:-translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
           Return to Dashboard
         </a>
-        <div class="flex items-center gap-2.5">
+        <div class="flex flex-wrap items-center gap-2.5">
           <button type="button" id="editRecordBtn" class="btn btn-warn hidden !px-3.5 !py-2 !text-[11px] shadow-sm"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 012.828 0L19.5 5.5a2 2 0 010 2.828l-8.5 8.5H8v-2.5l8.586-8.586z"/></svg> Edit</button>
           <button type="button" id="downloadPdfBtn" class="btn btn-success !px-4 !py-2 !text-[11px] shadow-sm"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg> <span id="downloadBtnText">Download Image</span></button>
           <button type="button" id="themeToggleBtn" aria-label="Toggle colour theme" class="btn btn-ghost !p-2.5">
@@ -173,10 +173,10 @@
 
   <div id="pdfStatus" class="no-print"><span class="dot"></span><span>Building Payslip Image…</span></div>
 
-  <div id="editModal" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4 backdrop-blur-md">
+  <div id="editModal" role="dialog" aria-labelledby="editRecordTitle" class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4 backdrop-blur-md">
     <div class="glass glow-warn max-h-[90vh] w-full max-w-lg space-y-5 overflow-y-auto rounded-3xl border border-warn/40 p-6 sm:p-7 shadow-2xl">
       <div class="flex items-start justify-between border-b border-line/70 pb-3">
-        <div><h3 class="text-base font-bold text-warn">Edit Payslip Record</h3><p class="text-xs text-muted">Modify the record identity, wages, or monthly metrics.</p></div>
+        <div><h3 id="editRecordTitle" class="text-base font-bold text-warn">Edit Payslip Record</h3><p class="text-xs text-muted">Review the period, wages and monthly metrics.</p></div>
         <button type="button" id="closeEditModalBtn" aria-label="Close" class="p-1.5 rounded-lg text-muted transition-colors hover:bg-panel hover:text-fg"><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
       </div>
       <form id="editForm" class="space-y-4" novalidate>
