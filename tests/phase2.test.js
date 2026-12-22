@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createMetricFields } from '../payroll-fields.js';
-import { splitCategories } from '../team-access.js';
+import { splitCategories, loadTeam, measureTeam } from '../team-access.js';
 import { loadExportLibrary } from '../export-libraries.js';
 
 test('authoritative categories drop obsolete selections and identify them for existing roles', () => {
@@ -10,6 +10,38 @@ test('authoritative categories drop obsolete selections and identify them for ex
     active: ['Warehouse'], obsolete: ['Removed']
   });
   assert.deepEqual(splitCategories(['Removed'], []).active, []);
+});
+
+test('Team timing failures preserve authorization results and the original error', async () => {
+  const unsupported = () => { throw new Error('Timing unsupported'); };
+  const denied = new Error('Access denied');
+  for (const timing of [null, { now: unsupported }, { now: () => 0, measure: unsupported }]) {
+    let calls = 0;
+    const result = await measureTeam('authorization', async () => { calls++; return false; }, timing);
+    assert.equal(result, false);
+    await assert.rejects(measureTeam('roles', async () => { calls++; throw denied; }, timing),
+      error => error === denied);
+    assert.equal(calls, 2);
+  }
+});
+
+test('Team renders a read-only preview before slow categories and never grants access on failure', async () => {
+  const views = [];
+  const roster = Promise.withResolvers();
+  const preview = Promise.withResolvers();
+  const result = loadTeam(() => roster.promise, async () => {}, pending => {
+    views.push(pending);
+    preview.resolve();
+  });
+  await preview.promise;
+  assert.deepEqual(views, [true]);
+  roster.resolve();
+  await result;
+  assert.deepEqual(views, [true, false]);
+  const missing = await loadTeam(async () => {}, async () => { throw new Error('offline'); }, assert.fail);
+  assert.equal(missing[1].status, 'rejected');
+  const unavailable = await loadTeam(async () => { throw new Error('offline'); }, async () => {}, () => {});
+  assert.equal(unavailable[0].status, 'rejected');
 });
 
 function fakeDocument(t) {
