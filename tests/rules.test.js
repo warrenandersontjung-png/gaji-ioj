@@ -19,7 +19,7 @@ import {
   Timestamp, writeBatch, serverTimestamp
 } from 'firebase/firestore';
 
-const PROJECT_ID = 'payroll-tracker-55409';
+const PROJECT_ID = 'demo-overnight';
 const OWNER_UID = 'ownerUid';
 const OTHER_OWNER_UID = 'owner2Uid';
 const ADMIN_UID = 'adminUid';
