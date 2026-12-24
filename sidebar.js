@@ -39,7 +39,8 @@ export function initializeSidebar({ role, displayName, currentSection }) {
       <button type="button" id="sidebarCollapseBtn" class="portal-sidebar-collapse" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="portalSidebar" title="Collapse sidebar">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
       </button>
-      <span class="portal-sidebar-brand">Payroll Portal</span>
+      <span class="portal-sidebar-brand"><img class="vns-brand-logo" src="vns-logo.png" width="1000" height="314" alt="VNS Payroll Portal" /></span>
+      <svg aria-hidden="true" width="0" height="0" class="vns-logo-filters" xmlns="http://www.w3.org/2000/svg"><defs><filter id="vns-logo-dark" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1 -1 0 0 0 1 -1 0 0 0 1 0 0 0 1 0"/></filter></defs></svg>
     </div>
     <nav id="portalSidebarNav" class="portal-sidebar-nav" aria-label="Main navigation"></nav>
     <footer class="portal-sidebar-footer">
