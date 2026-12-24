@@ -1,3 +1,4 @@
+import { parseYm } from '../payroll-month.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { payrollLocked, calculateRuleBreakdown, getEffectiveWorkerConfig, resolveLoan } from '../payroll-utils.js';
@@ -233,4 +234,39 @@ test('snapshot versions preserve frozen display and never substitute live settin
     assert.deepEqual(calculateRuleBreakdown(row,{defaultGajiPokok:999999},{rules:[]}),baseline);
     assert.throws(() => calculateRuleBreakdown({...row,legacyDisplay:undefined},amounts,config), /Historical/);
   }
+});
+
+test('canonical payroll months use local calendar dates and never roll over', () => {
+  for (const value of ['2024-02', '2025-01', '2025-12', '0099-12']) {
+    const date = parseYm(value);
+    assert.equal(date.getFullYear(), Number(value.slice(0, 4)));
+    assert.equal(date.getMonth() + 1, Number(value.slice(5)));
+    assert.equal(date.getDate(), 1);
+  }
+  for (const value of ['', null, undefined, ['2025-02'], '2025-00', '2025-13', '2025-2',
+    '2025-02-01', '0000-01', '10000-01', ' 2025-02']) {
+    assert.equal(parseYm(value), null);
+  }
+});
+
+test('invalid months cannot submit, finalize or withdraw an input or post Lombok payroll', async () => {
+  const workerName = 'Synthetic';
+  for (const recordMonth of ['', '2025-1', '2025-13', '0000-12', '10000-01']) {
+    const id = workerName + '__' + recordMonth;
+    const input = { workerName, recordMonth, status: 'pending' };
+    const { store, data } = setup({ ['payroll_inputs/' + id]: input });
+    const before = structuredClone(data);
+    await assert.rejects(store.submitInput(input), /valid payroll month/);
+    await assert.rejects(store.submitLombok({ workerName, month: recordMonth }), /valid payroll month/);
+    await assert.rejects(store.finalize(id), /valid payroll month/);
+    await assert.rejects(store.removePending(id), /valid payroll month/);
+    assert.deepEqual(data, before);
+  }
+});
+
+test('an existing finalized input prevents a second Lombok post for its period', async () => {
+  const workerName = 'Synthetic', month = '2025-01';
+  const id = workerName + '__' + month;
+  const { store } = setup({ ['payroll_inputs/' + id]: { status: 'finalized', finalizedRecordId: id } });
+  await assert.rejects(store.submitLombok({ workerName, month }), /already has a payroll input/);
 });

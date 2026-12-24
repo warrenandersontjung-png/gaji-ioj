@@ -1,3 +1,4 @@
+import { requireMonth, PeriodError } from './payroll-month.js';
 import { auditWriter } from './audit-log.js';
 import { getEffectiveWorkerConfig, normalizeRule, resolveLoan } from './payroll-utils.js';
 
@@ -197,6 +198,7 @@ export function payrollStore(db, sdk, actor) {
   }
 
   async function submitLombok({ workerName, month, category, metrics, original, draft, enteredKasbonKantor, submittedBy }) {
+    requireMonth(month);
     const recordId = `${workerName}__${month}`;
 
     return runTransaction(db, async (transaction) => {
@@ -212,6 +214,7 @@ export function payrollStore(db, sdk, actor) {
       }
 
       const pending = await transaction.get(ref('payroll_inputs', recordId));
+      if (pending.exists() && pending.data().status !== 'pending') throw new PeriodError('This month already has a payroll input. Review it before filing.');
       if (pending.data()?.status === 'pending') throw new Error('Resolve the pending input before filing Lombok payroll.');
       const roster = await transaction.get(ref('worker_roster', category));
       const snapshot = trustedPayroll(roster.data(), workerName, category, true, metrics);
@@ -240,6 +243,7 @@ export function payrollStore(db, sdk, actor) {
       if (input?.status !== 'pending') throw Object.assign(new Error('Input is no longer pending.'), { code: 'input-not-pending' });
       const { workerName, workerType, recordMonth, hasKerajinanBonus, kasbonKantor } = input;
       validateName(workerName);
+      requireMonth(recordMonth);
       if (inputId !== workerName + '__' + recordMonth) throw new Error('Invalid input identity.');
       const recordRef = ref('payroll_records', inputId);
       const wageRef = ref('default_wages', workerName);
@@ -281,7 +285,8 @@ export function payrollStore(db, sdk, actor) {
     });
   }
 
-  function submitInput({ workerName, workerType, recordMonth, hasKerajinanBonus, kasbonKantor, metrics, submittedByName }) {
+  async function submitInput({ workerName, workerType, recordMonth, hasKerajinanBonus, kasbonKantor, metrics, submittedByName }) {
+    requireMonth(recordMonth);
     const inputId = `${workerName}__${recordMonth}`;
     return runTransaction(db, async tx => {
       const input = ref('payroll_inputs', inputId);
@@ -301,9 +306,12 @@ export function payrollStore(db, sdk, actor) {
   function removePending(inputId) {
     return runTransaction(db, async tx => {
       const input = ref('payroll_inputs', inputId);
-      if ((await tx.get(input)).data()?.status !== 'pending') {
+      const current = (await tx.get(input)).data();
+      if (current?.status !== 'pending') {
         throw new Error('Input is no longer pending. Refresh and try again.');
       }
+      requireMonth(current.recordMonth);
+      if (inputId !== current.workerName + '__' + current.recordMonth) throw new PeriodError('Invalid input identity.');
       audit(tx, 'input.delete', 'payroll_inputs', inputId);
       tx.delete(input);
     });
