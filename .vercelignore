@@ -10,6 +10,7 @@
 !/tailwind.css
 !/styles.css
 !/favicon.svg
+!/vns-logo.png
 
 # Browser modules. Add new runtime imports here before deployment.
 !/audit-log.js

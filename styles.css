@@ -976,3 +976,36 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
     transition: none !important;
   }
 }
+
+
+/* VNS branding: the official PNG already has a transparent background.
+   Keep the original red-and-black logo on light backgrounds; on dark,
+   map only its black ink to white while preserving red and alpha. */
+.vns-logo-filters {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.vns-brand-logo {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+html:not(.light) .vns-brand-logo {
+  filter: url("#vns-logo-dark");
+}
+.vns-login-brand {
+  width: min(14rem, 100%);
+  margin: 0 auto;
+}
+.portal-sidebar-brand {
+  display: block;
+  width: 9rem;
+  min-width: 0;
+  margin-left: 0.75rem;
+}
+body.portal-sidebar-collapsed .portal-sidebar-brand {
+  display: none;
+}
