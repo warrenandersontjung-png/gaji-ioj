@@ -18,6 +18,7 @@
 !/export-libraries.js
 !/firebase-init.js
 !/payroll-fields.js
+!/payroll-month.js
 !/payroll-pages.js
 !/payroll-transactions.js
 !/payroll-utils.js
