@@ -6,7 +6,7 @@
     "lint": "eslint .",
     "format:check": "prettier --check eslint.config.js .prettierrc.json .github/workflows/checks.yml",
     "test:browser": "firebase emulators:exec --project demo-overnight --only auth,firestore \"node --test tests/browser.test.js\"",
-    "test:emulators": "firebase emulators:exec --project demo-overnight --only auth,firestore \"node --test --test-concurrency=1 tests/rules.test.js tests/flows.test.js tests/phase3c-emulator.test.js tests/browser.test.js\"",
+    "test:emulators": "firebase emulators:exec --project demo-overnight --only auth,firestore \"node --test --test-concurrency=1 tests/rules.test.js tests/flows.test.js tests/phase3c-emulator.test.js tests/export-firestore.test.js tests/browser.test.js\"",
     "test:rules": "firebase emulators:exec --project demo-overnight --only firestore \"node --test tests/rules.test.js\"",
     "test:flows": "firebase emulators:exec --project demo-overnight --only auth,firestore \"node --test tests/flows.test.js tests/phase3c-emulator.test.js\"",
     "phase3c:emulator": "node scripts/phase3c-apply-emulator.js",
