@@ -384,6 +384,7 @@
 
     <div class="max-h-[calc(85vh-9rem)] space-y-6 overflow-y-auto p-6">
       <form id="editWorkerModalForm" class="space-y-6" novalidate>
+        <p id="editWorkerNotice" role="status" class="text-sm font-semibold text-warn" hidden></p>
         <!-- Identity & Category -->
         <fieldset class="space-y-3 rounded-2xl border border-line/70 bg-inset/50 p-4">
           <legend class="px-2 text-[10px] font-bold uppercase tracking-wider text-brand">Identity &amp; Category</legend>
@@ -405,25 +406,25 @@
           <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
             <div>
               <label for="editWorkerGajiPokok" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Base Salary (Gaji Pokok)</label>
-              <input type="text" id="editWorkerGajiPokok" value="0" inputmode="numeric" class="field money-input font-mono text-xs" />
+              <input type="text" id="editWorkerGajiPokok" data-wage-field="defaultGajiPokok" required placeholder="Enter amount or 0" inputmode="numeric" class="field money-input font-mono text-xs" />
             </div>
             <div>
               <label for="editWorkerInsentif" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Incentive (Insentif)</label>
-              <input type="text" id="editWorkerInsentif" value="0" inputmode="numeric" class="field money-input font-mono text-xs" />
+              <input type="text" id="editWorkerInsentif" data-wage-field="insentif" required placeholder="Enter amount or 0" inputmode="numeric" class="field money-input font-mono text-xs" />
             </div>
             <div>
               <label for="editWorkerUangMakan" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Meal Allowance (Uang Makan)</label>
-              <input type="text" id="editWorkerUangMakan" value="0" inputmode="numeric" class="field money-input font-mono text-xs" />
+              <input type="text" id="editWorkerUangMakan" data-wage-field="uangMakan" required placeholder="Enter amount or 0" inputmode="numeric" class="field money-input font-mono text-xs" />
             </div>
           </div>
           <div class="grid grid-cols-1 gap-3.5 border-t border-warn/20 pt-3.5 sm:grid-cols-3">
             <div>
               <label for="editWorkerKasbonLama" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-warn">Total Existing Loan</label>
-              <input type="text" id="editWorkerKasbonLama" value="0" inputmode="numeric" class="field money-input font-mono text-xs" />
+              <input type="text" id="editWorkerKasbonLama" data-wage-field="kasbonLama" required placeholder="Enter amount or 0" inputmode="numeric" class="field money-input font-mono text-xs" />
             </div>
             <div>
               <label for="editWorkerPotonganKasbon" class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-warn">Monthly Deduction</label>
-              <input type="text" id="editWorkerPotonganKasbon" value="0" inputmode="numeric" class="field money-input font-mono text-xs" />
+              <input type="text" id="editWorkerPotonganKasbon" data-wage-field="potonganKasbon" required placeholder="Enter amount or 0" inputmode="numeric" class="field money-input font-mono text-xs" />
             </div>
             <div>
               <span class="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-warn">Projected Balance After Next Payroll</span>

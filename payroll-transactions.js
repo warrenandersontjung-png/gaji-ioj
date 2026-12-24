@@ -5,6 +5,17 @@ const key = name => name.trim().replace(/\s+/g, ' ').normalize('NFC').toLowerCas
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const wageKeys = ['defaultGajiPokok', 'insentif', 'uangMakan', 'kasbonLama', 'potonganKasbon'];
 
+export function hasCompleteWages(wage) {
+  return wageKeys.every(key => Number.isSafeInteger(wage?.[key]) && wage[key] >= 0);
+}
+
+export function requireWages(wage) {
+  if (!hasCompleteWages(wage)) {
+    throw new Error('Payroll blocked. Complete and save wage and kasbon settings in Worker Roster, then reload to retry.');
+  }
+  return wage;
+}
+
 export function validateName(name) {
   if (!name.trim() || name.length > 100 || /[/\x00-\x1f]|^\.{1,2}$|^__.*__$/.test(name) ||
       Object.hasOwn(Object.prototype, name)) throw new Error('Use a valid employee name (1–100 characters, no slash).');
@@ -204,7 +215,7 @@ export function payrollStore(db, sdk, actor) {
       if (pending.data()?.status === 'pending') throw new Error('Resolve the pending input before filing Lombok payroll.');
       const roster = await transaction.get(ref('worker_roster', category));
       const snapshot = trustedPayroll(roster.data(), workerName, category, true, metrics);
-      const cfg = mergeDraft(original, draft, editValues(wageSnap.data()));
+      const cfg = mergeDraft(original, draft, editValues(requireWages(wageSnap.data())));
       const { kasbonLama, potonganKasbon, sisaKasbon } = resolveLoan({}, cfg);
 
       audit(transaction, 'payroll.lombok', 'payroll_records', recordId);
@@ -244,7 +255,7 @@ export function payrollStore(db, sdk, actor) {
         throw new Error('Submitter no longer has access to this category.');
       }
       const snapshot = trustedPayroll(roster.data(), workerName, workerType, false, input.metrics);
-      const cfg = wage.data() || {};
+      const cfg = requireWages(wage.data());
       const { kasbonLama, potonganKasbon, sisaKasbon } = resolveLoan({}, cfg);
       audit(tx, 'payroll.finalize', 'payroll_records', inputId);
       tx.set(recordRef, {

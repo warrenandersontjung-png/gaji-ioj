@@ -11,7 +11,7 @@ import {
   query, where, getDocs, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import * as firestore from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-import { payrollStore, editValues, trustedPayroll } from './payroll-transactions.js';
+import { requireWages, hasCompleteWages, wageKeys, payrollStore, editValues, trustedPayroll } from './payroll-transactions.js';
 import { db, requireRole, logout } from "./firebase-init.js";
 import { initializeSidebar } from "./sidebar.js";
 import {
@@ -327,7 +327,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
           throw pendingErr;
         }
 
-        const cfg = wageSnap.exists() ? wageSnap.data() : {};
+        const cfg = requireWages(wageSnap.data());
         const kasbonLama = cfg.kasbonLama || 0, setting = cfg.potonganKasbon || 0;
         const potongan = kasbonLama > 0 && setting > 0 ? Math.min(setting, kasbonLama) : 0;
         const sisaKasbon = Math.max(0, kasbonLama - potongan);
@@ -532,10 +532,13 @@ if (state.isOwner) {
     snap.forEach((d) => {
       const x = d.data();
       const name = x.workerName || d.id;
-      map[name] = { defaultGajiPokok: x.defaultGajiPokok || 0, insentif: x.insentif || 0, uangMakan: x.uangMakan || 0, kasbonLama: x.kasbonLama || 0, potonganKasbon: x.potonganKasbon || 0, kasbonKantor: x.kasbonKantor || 0 };
+      // Keep missing fields distinct from saved zeros for the owner editor.
+      map[name] = Object.fromEntries(wageKeys.map(key => [key, x[key]]));
+      map[name].kasbonKantor = x.kasbonKantor || 0;
     });
     state.wages = map;
     payrollWagesLoaded = true;
+    renderRosterList();
 
     const selectedLombok = $('lombokWorker')?.value;
     if (selectedLombok && (!lombokFormDirty || !lombokOriginal)) {
@@ -1802,6 +1805,13 @@ function renderRosterList() {
       catSpan.textContent = cat;
 
       info.append(nameSpan, catSpan);
+      if (state.isOwner && payrollWagesLoaded && !hasCompleteWages(state.wages[name])) {
+        info.classList.add('flex-wrap');
+        const badge = document.createElement('span');
+        badge.className = 'rounded border border-warn/50 bg-warn/15 px-1.5 py-0.5 text-[10px] font-bold text-warn';
+        badge.textContent = 'Wage setup incomplete';
+        info.appendChild(badge);
+      }
       if (isLombok) {
         const lombokSpan = document.createElement('span');
         lombokSpan.className = 'shrink-0 rounded border border-warn/50 bg-warn/15 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-warn';
@@ -2008,6 +2018,7 @@ if (state.isOwner) {
     const cat = $('newWorkerCategory').value;
     const name = $('newWorkerName').value.trim();
     if (!cat || !name) return;
+    if (!payrollWagesLoaded) return toast('Wait for wage settings to load before adding an employee.', 'error');
     if ((state.roster[cat] || []).includes(name)) { toast(`"${name}" is already in ${cat}.`, 'error'); return; }
     const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
@@ -2024,7 +2035,7 @@ if (state.isOwner) {
       });
       if (!result.ok) return;
       $('newWorkerName').value = '';
-      toast(`Added ${name} to ${cat}.`, 'success');
+      editor.open(cat, name, { added: true });
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
