@@ -1,7 +1,9 @@
-// NOT approved for production backups yet. Encryption and atomic publication
-// (07B) and verified emulator restoration (07C) are still required.
+// NOT approved for production backups yet. Full emulator restore verification
+// (07C) and the operational runbook (07D) are still required.
 // Read-only REST checkpoint. No project defaults, SDK discovery, writes or retries.
-import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { algorithm, formatVersion, encryptArchive, readRecipient, RecipientError } from './backup-crypto.js';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -13,7 +15,7 @@ function check(condition, message) {
 function privateFile(output) {
   const file = resolve(output);
   const folder = dirname(file);
-  check(file.endsWith('.json') && fs.realpathSync(folder) === folder, 'Use a physical directory');
+  check(file.endsWith('.enc') && fs.realpathSync(folder) === folder, 'Use a physical directory');
   const stat = fs.statSync(folder);
   check(stat.isDirectory() && stat.uid === process.getuid() && (stat.mode & 0o777) === 0o700, 'Use private storage');
   for (let dir = folder; ; dir = dirname(dir)) {
@@ -21,7 +23,9 @@ function privateFile(output) {
     check(!has('.git') && !(has('HEAD') && has('objects') && has('refs')), 'Output must be outside Git');
     if (dirname(dir) === dir) break;
   }
-  check(!fs.lstatSync(file, { throwIfNoEntry: false }), 'Use a new filename');
+  for (const path of [file, file + '.manifest.json']) {
+    if (fs.lstatSync(path, { throwIfNoEntry: false })) throw Object.assign(new Error(), { code: 'EEXIST' });
+  }
   return file;
 }
 
@@ -43,8 +47,11 @@ function segment(id) {
   return encodeURIComponent(id);
 }
 
-async function snapshot(options) {
-  const { origin, token } = connection(options);
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const timestamp = value => typeof value === 'string' &&
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
+
+export async function snapshot(options, { origin, token }) {
   const root = 'projects/' + options.project + '/databases/(default)/documents';
   const documents = new Set();
   const collections = [];
@@ -61,31 +68,41 @@ async function snapshot(options) {
   }
 
   // A missing document also yields a server read time. Never write a clock document.
-  const [clock] = await read(root + ':batchGet', { documents: [root + '/checkpoint_clock/probe'] });
+  const probe = root + '/checkpoint_clock/probe';
+  const result = await read(root + ':batchGet', { documents: [probe] });
+  check(Array.isArray(result) && result.length === 1 && object(result[0]), 'Invalid clock');
+  const [clock] = result;
+  check((clock.missing === probe && !('found' in clock)) ||
+    (clock.found?.name === probe && !('missing' in clock)), 'Unexpected clock result');
   const readTime = clock.readTime;
-  check(Number.isFinite(Date.parse(readTime)), 'Missing server time');
-  async function* pages(get) {
+  check(timestamp(readTime), 'Missing server time');
+  async function* pages(field, get, emulatorLeaf = false) {
     const tokens = new Set();
     let pageToken;
     do {
       check(!tokens.has(pageToken), 'Repeated page token');
       tokens.add(pageToken);
       const page = await get(pageToken);
-      yield page;
+      check(object(page) && Object.keys(page).every(k => k === field || k === 'nextPageToken'), 'Malformed page');
+      // The emulator encodes a leaf's empty collection list as {}.
+      if (emulatorLeaf && !pageToken && !Object.keys(page).length) return;
+      check(Array.isArray(page[field]), 'Missing list');
+      check(!('nextPageToken' in page) || typeof page.nextPageToken === 'string', 'Invalid page token');
+      yield page[field];
       pageToken = page.nextPageToken;
     } while (pageToken);
   }
   async function visit(parent, path) {
-    for await (const page of pages(pageToken =>
-      read(path + ':listCollectionIds', { readTime, pageSize: 100, pageToken }))) {
-      for (const id of page.collectionIds ?? []) {
+    for await (const ids of pages('collectionIds', pageToken =>
+      read(path + ':listCollectionIds', { readTime, pageSize: 100, pageToken }), !options.remote && parent !== root)) {
+      for (const id of ids) {
         const name = parent + '/' + id;
         const url = path + '/' + segment(id);
         check(!seen.has(name), 'Repeated collection');
         seen.add(name);
         const rows = [];
         collections.push({ name, documents: rows });
-        for await (const batch of pages(pageToken => {
+        for await (const batch of pages('documents', pageToken => {
           const params = new URLSearchParams({ pageSize: 100, showMissing: 'true' });
           // Emulator 1.19.8 rejects listDocuments readTime. Keep synthetic fixtures
           // idle. Never downgrade consistency on a remote request.
@@ -93,12 +110,17 @@ async function snapshot(options) {
           if (pageToken) params.set('pageToken', pageToken);
           return read(url + '?' + params);
         })) {
-          for (const doc of batch.documents ?? []) {
+          for (const doc of batch) {
+            check(object(doc) && typeof doc.name === 'string' &&
+              Object.keys(doc).every(k => ['name', 'fields', 'createTime', 'updateTime'].includes(k)), 'Malformed document');
             const key = doc.name.slice(name.length + 1);
             check(doc.name === name + '/' + key && !documents.has(doc.name), 'Unexpected document');
             documents.add(doc.name);
-            if (doc.updateTime && doc.createTime) rows.push(doc);
-            else check(!doc.fields && !doc.updateTime && !doc.createTime, 'Incomplete version');
+            if (Object.keys(doc).length !== 1) {
+              check(timestamp(doc.createTime) && timestamp(doc.updateTime) &&
+                (!('fields' in doc) || object(doc.fields)), 'Incomplete version');
+              rows.push(doc);
+            }
             // Missing parent documents can still contain subcollections.
             await visit(doc.name, url + '/' + segment(key));
           }
@@ -109,24 +131,78 @@ async function snapshot(options) {
   await visit(root, root);
   return { root, readTime, collections };
 }
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
-try {
+export function publishArchive(output, data, recipient) {
+  // Recheck after traversal, before writing anything to the destination.
+  const file = privateFile(output);
+  const temporary = [];
+  function stage(bytes, sha256) {
+    const path = join(dirname(file), '.' + randomUUID() + '.tmp');
+    const fd = fs.openSync(path, 'wx', 0o600);
+    temporary.push(path);
+    try {
+      fs.writeFileSync(fd, bytes);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    const disk = fs.readFileSync(path);
+    check(digest(disk) === sha256, 'Checksum mismatch');
+    return { path, disk };
+  }
+
+  const plaintext = Buffer.from(JSON.stringify(data));
+  try {
+    return encryptArchive(plaintext, recipient, (bytes, verify) => {
+      const manifest = {
+        formatVersion, readTime: data.readTime, collectionCount: data.collections.length,
+        documentCount: data.collections.reduce((n, c) => n + c.documents.length, 0),
+        ciphertextSha256: digest(bytes), algorithm, byteLength: bytes.length
+      };
+      const archive = stage(bytes, manifest.ciphertextSha256);
+      verify(archive.disk);
+      const json = Buffer.from(JSON.stringify(manifest) + '\n');
+      const completion = stage(json, digest(json));
+      // Hard links never replace a concurrent writer. The manifest is the completion marker.
+      fs.linkSync(archive.path, file);
+      try {
+        fs.linkSync(completion.path, file + '.manifest.json');
+      } catch (error) {
+        try {
+          const own = fs.lstatSync(archive.path);
+          const current = fs.lstatSync(file);
+          if (own.ino === current.ino && own.dev === current.dev) fs.unlinkSync(file);
+        } catch { /* best effort */ }
+        throw error;
+      }
+      return manifest;
+    });
+  } finally {
+    plaintext.fill(0);
+    for (const path of temporary) {
+      try { fs.unlinkSync(path); } catch { /* best effort */ }
+    }
+  }
+}
+
+async function main() {
   process.umask(0o077);
   const { values, tokens } = parseArgs({ tokens: true, options: {
-    out: { type: 'string' }, project: { type: 'string' }, remote: { type: 'boolean' }
+    out: { type: 'string' }, project: { type: 'string' }, remote: { type: 'boolean' }, recipient: { type: 'string' }
   } });
   check(tokens.length === new Set(tokens.map(t => t.name)).size, 'Duplicate flags');
+  const recipient = readRecipient(values.recipient);
   const file = privateFile(values.out);
-  const data = await snapshot(values);
-  const raw = JSON.stringify(data, null, 2) + '\n';
-  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-  const sha256 = digest(raw);
-  fs.writeFileSync(file, raw, { flag: 'wx', flush: true, mode: 0o600 });
-  check(digest(fs.readFileSync(file)) === sha256, 'Checksum mismatch');
-  console.log(JSON.stringify({ readTime: data.readTime, sha256, collections: data.collections.length,
-    documents: data.collections.reduce((n, c) => n + c.documents.length, 0) }));
-} catch {
-  // SDK messages, paths, document contents and parser arguments are sensitive.
-  console.error('Export failed. Check local/private destination, project, access and connectivity. Do not use partial output.');
-  process.exitCode = 1;
+  const data = await snapshot(values, connection(values));
+  console.log(JSON.stringify(publishArchive(file, data, recipient)));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(error => {
+    if (error instanceof RecipientError) console.error(error.message);
+    else if (error.code === 'EEXIST') console.error('Export failed. Archive or manifest already exists.');
+    else console.error('Export failed. Check private destination (.enc), project, access and connectivity.');
+    process.exitCode = 1;
+  });
 }
