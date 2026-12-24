@@ -858,7 +858,7 @@ function setBulkPayslipButtonState({ working = bulkPayslipBusy, current = 0, tot
   if (!button || !label) return;
   const count = working ? total : matchingRecords().length;
   button.disabled = working || count === 0;
-  label.textContent = working ? `Generating ZIP (${current}/${total})...` : 'Download All Payslips (.zip)';
+  label.textContent = working ? `Generating ZIP (${current}/${total})...` : 'Download payslips (.zip)';
   button.title = count ? `Download ${count} matching payslip${count === 1 ? '' : 's'} as a ZIP file` : 'No payslips match the current filters';
 }
 
@@ -870,7 +870,7 @@ function setExportExcelButtonState({ working = exportExcelBusy } = {}) {
   if (!button || !label) return;
   const count = matchingRecords().length;
   button.disabled = working || count === 0;
-  label.textContent = working ? 'Exporting Excel...' : 'Export to Excel (.xlsx)';
+  label.textContent = working ? 'Exporting Excel...' : 'Export Excel (.xlsx)';
   button.title = count ? `Export ${count} matching record${count === 1 ? '' : 's'} to Excel` : 'No records match the current filters';
 }
 
@@ -1537,7 +1537,7 @@ function renderPayrollTable() {
     clear.hidden = !!status;
     cell.append(message, clear); row.appendChild(cell); body.replaceChildren(row); footer.replaceChildren();
     $('grandTotalWageDisplay').textContent = status ? '—' : 'Rp 0';
-    $('grandTotalRecordCount').textContent = status || '0 Submissions Included';
+    $('grandTotalRecordCount').textContent = status || '0 submissions';
   } else {
     const fragment = document.createDocumentFragment();
     const grandTotal = ordered.reduce((sum, entry) => sum + entry.values.totalWage, 0);
@@ -1615,9 +1615,9 @@ function renderPayrollTable() {
     });
     body.replaceChildren(fragment);
     $('grandTotalWageDisplay').textContent = rupiah(grandTotal);
-    $('grandTotalRecordCount').textContent = `${ordered.length} Submission${ordered.length === 1 ? '' : 's'} Included`;
+    $('grandTotalRecordCount').textContent = `${ordered.length} submission${ordered.length === 1 ? '' : 's'}`;
     const footerRow = document.createElement('tr'); footerRow.className = 'bg-success/10 text-success';
-    const footerLabel = document.createElement('td'); footerLabel.colSpan = 10; footerLabel.className = 'p-4 text-right text-[11px] font-extrabold uppercase tracking-wider'; footerLabel.textContent = 'Grand Total Payroll Commitment';
+    const footerLabel = document.createElement('td'); footerLabel.colSpan = 10; footerLabel.className = 'p-4 text-right text-[11px] font-extrabold uppercase tracking-wider'; footerLabel.textContent = 'Total net payroll';
     const footerTotal = makePayrollCell('p-4 font-mono text-sm font-extrabold text-success', rupiah(grandTotal));
     const footerCount = document.createElement('td'); footerCount.colSpan = 2; footerCount.className = 'p-4 text-[10px] font-normal text-muted'; footerCount.textContent = `${ordered.length} worker(s)`;
     footerRow.append(footerLabel, footerTotal, footerCount); footer.replaceChildren(footerRow);

@@ -1,6 +1,48 @@
 /* ==========================================================================
-   Payroll Portal — Liquid Glass Design System
+   Payroll Portal — Shared styles
    ========================================================================== */
+
+:root {
+  color-scheme: dark;
+  --c-base: 15 15 17;
+  --c-panel: 24 24 27;
+  --c-inset: 21 21 24;
+  --c-line: 47 47 52;
+  --c-line-soft: 63 63 70;
+  --c-fg: 250 250 250;
+  --c-fg-soft: 212 212 216;
+  --c-muted: 161 161 170;
+  --c-dim: 145 145 155;
+  --c-brand: 255 105 105;
+  --c-brand-solid: 220 38 38;
+  --c-success: 130 190 165;
+  --c-success-solid: 16 185 129;
+  --c-warn: 251 191 36;
+  --c-warn-solid: 217 119 6;
+  --c-danger: 251 113 133;
+  --c-danger-solid: 225 29 72;
+}
+
+html.light {
+  color-scheme: light;
+  --c-base: 247 247 248;
+  --c-panel: 255 255 255;
+  --c-inset: 250 250 249;
+  --c-line: 228 228 231;
+  --c-line-soft: 161 161 170;
+  --c-fg: 24 24 27;
+  --c-fg-soft: 63 63 70;
+  --c-muted: 82 82 91;
+  --c-dim: 113 113 122;
+  --c-brand: 185 28 28;
+  --c-brand-solid: 185 28 28;
+  --c-success: 22 110 79;
+  --c-success-solid: 22 110 79;
+  --c-warn: 180 83 9;
+  --c-warn-solid: 180 83 9;
+  --c-danger: 190 18 60;
+  --c-danger-solid: 190 18 60;
+}
 
 * {
   -webkit-tap-highlight-color: transparent;
@@ -70,72 +112,12 @@ body {
    Panel Components
    ========================================================================== */
 .glass {
-  background: var(--glass);
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  border: 1px solid rgba(var(--c-line-soft) / 0.55);
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 0 20px 0 rgba(255, 255, 255, 0.02),
-    0 24px 50px -12px rgba(0, 0, 0, 0.5);
-  position: relative;
-}
-
-html.light .glass {
-  background: var(--glass);
+  background: rgb(var(--c-panel));
   border: 1px solid rgb(var(--c-line));
-  box-shadow: 
-    inset 0 1px 2px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1px 1px 0 rgba(0, 0, 0, 0.02),
-    0 20px 40px -15px rgba(15, 23, 42, 0.09);
+  border-radius: 1rem;
+  box-shadow: none;
 }
 
-/* Glass Edge Glow Accents */
-.glow-brand {
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.22),
-    0 0 55px -10px var(--glow-brand),
-    0 25px 50px -12px rgba(0, 0, 0, 0.5);
-}
-
-.glow-success {
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.22),
-    0 0 55px -10px var(--glow-success),
-    0 25px 50px -12px rgba(0, 0, 0, 0.5);
-}
-
-.glow-warn {
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.22),
-    0 0 55px -10px var(--glow-warn),
-    0 25px 50px -12px rgba(0, 0, 0, 0.5);
-}
-
-html.light .glow-brand {
-  box-shadow: 
-    inset 0 1px 2px 0 rgba(255, 255, 255, 0.95),
-    0 10px 40px -10px var(--glow-brand),
-    0 20px 40px -15px rgba(15, 23, 42, 0.08);
-}
-
-html.light .glow-success {
-  box-shadow: 
-    inset 0 1px 2px 0 rgba(255, 255, 255, 0.95),
-    0 10px 40px -10px var(--glow-success),
-    0 20px 40px -15px rgba(15, 23, 42, 0.08);
-}
-
-html.light .glow-warn {
-  box-shadow: 
-    inset 0 1px 2px 0 rgba(255, 255, 255, 0.95),
-    0 10px 40px -10px var(--glow-warn),
-    0 20px 40px -15px rgba(15, 23, 42, 0.08);
-}
-
-/* ==========================================================================
-   Liquid Form Fields & Controls
-   ========================================================================== */
 .field:focus-visible,
 .payroll-table-scroll:focus-visible {
   outline: 2px solid rgb(var(--c-brand));
@@ -146,65 +128,18 @@ html.light .glow-warn {
   min-width: 0;
   max-width: 100%;
   width: 100%;
-  background-color: rgba(var(--c-inset) / 0.65);
-  border: 1px solid rgba(var(--c-line) / 0.85);
+  background-color: rgb(var(--c-inset));
+  border: 1px solid rgb(var(--c-line-soft) / 0.75);
   color: rgb(var(--c-fg));
-  border-radius: 0.875rem;
-  padding: 0.78rem 1.05rem;
+  border-radius: 0.5rem;
+  padding: 0.68rem 0.8rem;
   font-size: 0.8125rem;
   line-height: 1.4;
-  outline: none;
-  box-shadow: 
-    inset 0 2px 4px rgba(0, 0, 0, 0.2),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  transition: 
-    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    background-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.15s ease;
 }
 
-html.light .field {
-  background-color: rgba(255, 255, 255, 0.7);
-  border-color: rgba(203, 213, 225, 0.85);
-  box-shadow: 
-    inset 0 1px 2px rgba(15, 23, 42, 0.06),
-    0 1px 2px 0 rgba(255, 255, 255, 0.8);
-}
-
-.field::placeholder {
-  color: rgb(var(--c-dim));
-  opacity: 0.85;
-}
-
-.field:hover:not(:disabled) {
-  border-color: rgba(var(--c-brand) / 0.6);
-  background-color: rgba(var(--c-inset) / 0.85);
-}
-
-html.light .field:hover:not(:disabled) {
-  border-color: rgba(var(--c-brand) / 0.5);
-  background-color: rgba(255, 255, 255, 0.95);
-}
-
-.field:focus {
-  border-color: rgb(var(--c-brand));
-  background-color: rgba(var(--c-inset) / 0.95);
-  box-shadow: 
-    0 0 0 4px rgba(var(--c-brand) / 0.22),
-    inset 0 1px 1px rgba(255, 255, 255, 0.12),
-    0 8px 20px -8px rgba(var(--c-brand) / 0.3);
-}
-
-html.light .field:focus {
-  background-color: #ffffff;
-  box-shadow: 
-    0 0 0 4px rgba(var(--c-brand) / 0.16),
-    inset 0 1px 2px rgba(15, 23, 42, 0.04),
-    0 6px 16px -6px rgba(var(--c-brand) / 0.2);
-}
+.field::placeholder { color: rgb(var(--c-dim)); }
+.field:hover:not(:disabled) { border-color: rgb(var(--c-muted)); }
+.field:focus { border-color: rgb(var(--c-brand)); }
 
 .field:disabled {
   opacity: 0.55;
@@ -264,11 +199,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   justify-content: center;
   gap: 0.55rem;
   font-size: 0.75rem;
-  font-weight: 750;
-  letter-spacing: 0.065em;
-  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
   padding: 0.85rem 1.35rem;
-  border-radius: 0.875rem;
+  border-radius: 0.5rem;
   cursor: pointer;
   border: 1px solid transparent;
   position: relative;
@@ -283,7 +218,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .btn:hover:not(:disabled) {
-  transform: translateY(-2px);
+  filter: brightness(1.1);
 }
 
 .btn:active:not(:disabled) {
@@ -297,7 +232,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .bulk-payslip-download {
-  min-width: min(100%, 16rem);
+  min-width: 0;
 }
 
 .bulk-payslip-renderer {
@@ -326,97 +261,18 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
 }
 
-.btn-brand {
+.btn-brand, .btn-success {
+  color: white;
   background: rgb(var(--c-brand-solid));
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.25);
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
-    0 12px 28px -8px rgba(var(--c-brand) / 0.35),
-    0 4px 10px -2px rgba(var(--c-brand) / 0.2);
 }
 
-.btn-brand:hover:not(:disabled) {
-  filter: brightness(1.1);
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.45),
-    0 16px 36px -6px rgba(var(--c-brand) / 0.4),
-    0 6px 14px -2px rgba(var(--c-brand) / 0.25);
-}
-
-.btn-success {
-  background: rgb(var(--c-success-solid));
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.25);
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
-    0 12px 28px -8px rgba(16, 185, 129, 0.65),
-    0 4px 10px -2px rgba(16, 185, 129, 0.4);
-}
-
-.btn-success:hover:not(:disabled) {
-  filter: brightness(1.1);
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.45),
-    0 16px 36px -6px rgba(16, 185, 129, 0.75),
-    0 6px 14px -2px rgba(16, 185, 129, 0.5);
-}
-
-.btn-warn {
-  background: rgb(var(--c-warn-solid));
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.25);
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
-    0 12px 28px -8px rgba(217, 119, 6, 0.65),
-    0 4px 10px -2px rgba(217, 119, 6, 0.4);
-}
-
-.btn-warn:hover:not(:disabled) {
-  filter: brightness(1.1);
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.45),
-    0 16px 36px -6px rgba(217, 119, 6, 0.75),
-    0 6px 14px -2px rgba(217, 119, 6, 0.5);
-}
-
-.btn-ghost {
-  background: rgba(var(--c-panel) / 0.5);
-  border: 1px solid rgba(var(--c-line-soft) / 0.65);
+.btn-warn, .btn-ghost {
+  border-color: rgb(var(--c-line-soft) / 0.75);
+  background: rgb(var(--c-panel));
   color: rgb(var(--c-fg-soft));
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.08),
-    0 4px 12px -2px rgba(0, 0, 0, 0.15);
 }
 
-.btn-ghost:hover:not(:disabled) {
-  color: rgb(var(--c-fg));
-  border-color: rgba(var(--c-brand) / 0.7);
-  background: rgba(var(--c-panel) / 0.85);
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.15),
-    0 8px 24px -4px rgba(0, 0, 0, 0.35);
-}
-
-html.light .btn-ghost {
-  background: rgba(255, 255, 255, 0.65);
-  border-color: rgba(203, 213, 225, 0.85);
-  color: rgb(var(--c-fg-soft));
-  box-shadow: 
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.9),
-    0 2px 8px -1px rgba(15, 23, 42, 0.05);
-}
-
-html.light .btn-ghost:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.95);
-  border-color: rgba(var(--c-brand) / 0.5);
-  color: rgb(var(--c-fg));
-  box-shadow: 
-    inset 0 1px 2px 0 #ffffff,
-    0 6px 18px -3px rgba(var(--c-brand) / 0.15);
-}
+.btn { box-shadow: none; }
 
 /* ==========================================================================
    Collapsible Accordion Smooth Transitions
@@ -730,7 +586,7 @@ body.portal-sidebar-collapsed {
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
+  text-transform: none;
 }
 
 #activeUserBadge {
@@ -742,16 +598,9 @@ body.portal-sidebar-collapsed {
 }
 
 .portal-sidebar-role {
-  display: inline-flex;
-  padding: 0.2rem 0.5rem;
-  border: 1px solid rgba(var(--c-brand) / 0.28);
-  border-radius: 999px;
-  background: rgba(var(--c-brand) / 0.1);
-  color: rgb(var(--c-brand));
-  font-size: 0.6rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: rgb(var(--c-muted));
+  font-size: 0.75rem;
+  font-weight: 500;
 }
 
 .portal-sidebar-actions {
@@ -772,7 +621,7 @@ body.portal-sidebar-collapsed {
   justify-content: flex-start;
   padding: 0.75rem !important;
   border-radius: 0.6rem;
-  font-size: 0.65rem;
+  font-size: 0.8rem;
 }
 
 .portal-sidebar-overlay {
@@ -832,7 +681,7 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
   }
 
   .portal-main > header {
-    padding-top: 4rem;
+    padding-left: 3.5rem;
   }
 
   .portal-sidebar,
@@ -853,8 +702,8 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
   .portal-sidebar-menu {
     position: absolute;
     z-index: 49;
-    top: 1rem;
-    left: 1rem;
+    top: 0.125rem;
+    left: 0;
     display: inline-flex;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
   }
@@ -884,7 +733,7 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
 }
 
 .payroll-table {
-  min-width: 72rem;
+  min-width: 64rem;
 }
 
 .payroll-table-scroll {
@@ -893,17 +742,20 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
 }
 
 #payrollTableHead {
-  background: rgb(var(--c-inset) / 0.96);
+  background: rgb(var(--c-inset));
 }
 
 #payrollTableHead th {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgb(var(--c-inset) / 0.96);
+  padding-inline: 0.5rem;
+  font-size: 0.7rem;
+  background: rgb(var(--c-inset));
 }
 
 .payroll-sort-button {
+  font-variant-emoji: text;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -934,7 +786,7 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
   font-size: 0.625rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
+  text-transform: none;
   transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
 
@@ -1008,4 +860,96 @@ html:not(.light) .vns-brand-logo {
 }
 body.portal-sidebar-collapsed .portal-sidebar-brand {
   display: none;
+}
+
+/* Page headings and payroll workspace */
+.uppercase {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+.page-heading {
+  min-height: 3.5rem;
+  border-bottom: 1px solid rgb(var(--c-line));
+}
+
+.page-heading h1 {
+  font-size: 1.5rem;
+  font-weight: 650;
+  line-height: 2.5rem;
+}
+
+#overviewTotalNetPayroll, #overviewAttentionCount,
+.payroll-table .text-success, #payslipContent .font-mono.text-success {
+  color: rgb(var(--c-fg));
+}
+
+.payroll-table [class*="bg-success"], #overviewAttentionCard {
+  background: rgb(var(--c-panel));
+  border-color: transparent;
+  border-radius: 0.75rem;
+}
+
+#overviewAttentionCard:hover { border-color: rgb(var(--c-muted)); }
+
+.payroll-summary, .filter-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.payroll-summary {
+  padding: 1.25rem 0;
+  border-bottom: 1px solid rgb(var(--c-line));
+}
+
+.payroll-summary .text-muted { font-weight: 400; }
+.filter-heading { margin-bottom: 0.75rem; }
+#filterToolbar .field { height: 2.625rem; }
+.filter-heading button, .payroll-table-controls button:not(.btn) {
+  color: rgb(var(--c-fg-soft));
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0.4rem 0;
+}
+
+.filter-heading button:hover, .payroll-table-controls button:not(.btn):hover {
+  color: rgb(var(--c-fg));
+  text-decoration: underline;
+  background: transparent;
+}
+
+.export-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  width: min(100%, 27rem);
+}
+
+.bulk-payslip-download {
+  padding: 0.65rem 0.5rem;
+  background: rgb(var(--c-panel));
+  border-color: rgb(var(--c-line-soft));
+  color: rgb(var(--c-fg));
+}
+
+#exportExcelBtn {
+  background: rgb(var(--c-brand) / 0.08);
+  border-color: rgb(var(--c-brand) / 0.32);
+}
+
+#exportExcelBtn svg { color: rgb(var(--c-brand)); }
+.bulk-payslip-download:disabled { opacity: 0.75; }
+.bulk-payslip-download:hover:not(:disabled) { border-color: rgb(var(--c-muted)); }
+
+@media (max-width: 40rem) {
+  .payroll-summary { flex-direction: column; align-items: flex-start; }
+  .export-actions, .payroll-table-controls > div:last-child { width: 100%; }
+  .payroll-table-controls > div:last-child { justify-content: space-between; }
+  .bulk-payslip-download svg { display: none; }
 }
