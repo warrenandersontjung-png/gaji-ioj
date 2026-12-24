@@ -327,7 +327,7 @@
       $('uangMakanDisplay').textContent = rupiah(breakdown.meal);
 
       const insentifRow = $('insentifRow');
-      if (!workerCfg.excludeInsentif && breakdown.insentif > 0) {
+      if (!workerCfg.excludeInsentif && breakdown.insentif !== 0) {
         insentifRow.classList.remove('hidden'); insentifRow.classList.add('flex');
         $('insentifDisplay').textContent = rupiah(breakdown.insentif);
       } else {
@@ -428,7 +428,7 @@
       const earnings = [];
       if (!workerCfg.excludeBaseSalary) earnings.push(['Gaji Pokok (Base Salary)', breakdown.baseSalary]);
       earnings.push(['Uang Makan (Meal Allowance)', breakdown.meal]);
-      if (!workerCfg.excludeInsentif && breakdown.insentif > 0) earnings.push(['Insentif (Incentive)', breakdown.insentif]);
+      if (!workerCfg.excludeInsentif && breakdown.insentif !== 0) earnings.push(['Insentif (Incentive)', breakdown.insentif]);
       if (!lombok && !workerCfg.excludeKerajinan && breakdown.bonusKerajinan > 0) earnings.push(['Bonus Kerajinan (Punctuality)', breakdown.bonusKerajinan]);
 
       breakdown.ruleItems.forEach((item) => {

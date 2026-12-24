@@ -423,3 +423,44 @@ test('month changes after opening the edit modal prevent a stale save', async t 
   await expect(page.locator('#editModal')).toBeHidden();
   expect(await read()).toEqual(before);
 });
+
+test('Excel keeps finite earnings including zero and falls back only for absent or non-finite totals', async t => {
+  const { login, errors } = await localApp(t);
+  const page = await login('owner', 1440);
+  const results = await page.evaluate(async () => {
+    const { excelTotalEarnings } = await import('./script.js');
+    const values = { baseSalary: 3, meal: 2, insentif: -1 };
+    return [0, '0', -2, 4.5, null, undefined, NaN, Infinity, -Infinity].map(total =>
+      excelTotalEarnings(total, values, 1, 2));
+  });
+  expect(results).toEqual([0, 0, -2, 4.5, 7, 7, 7, 7, 7]);
+  expect(errors).toEqual([]);
+});
+
+test('screen and PDF earnings show negative incentives, hide zero and match calculated pay', async t => {
+  const { login, errors } = await localApp(t);
+  const page = await login('owner', 1440);
+  for (const insentif of [-3, 0]) {
+    const record = { ...zeroWages, workerName: randomUUID(), workerType: 'Synthetic',
+      recordMonth: '2031-01', defaultGajiPokok: 9, uangMakan: 2, insentif,
+      appliedRules: [], ruleFlags: {}, metrics: {}, hasKerajinanBonus: false, kasbonKantor: 0 };
+    await page.evaluate(data => sessionStorage.setItem('selectedWorker', JSON.stringify(data)), record);
+    await page.goto(new URL('/worker-detail.html', page.url()).href);
+    const total = calculateTotalWage(record);
+    await expect(page.locator('#totalWageDisplay')).toHaveText('Rp ' + total);
+    await expect(page.locator('#insentifRow')).toBeVisible({ visible: insentif !== 0 });
+    if (insentif) await expect(page.locator('#insentifDisplay')).toHaveText('Rp -3');
+    const lines = ['Rp 9', 'Rp 2', ...(insentif ? ['Rp -3'] : [])];
+    expect(await page.locator('#gajiPokokDisplay, #uangMakanDisplay, #insentifDisplay:visible').allTextContents()).toEqual(lines);
+    expect(lines.reduce((sum, text) => sum + Number(text.slice(3)), 0)).toBe(total);
+    await page.evaluate(async data => {
+      // Exercise the real template, substituting only the external rasterizer.
+      window.html2canvas = async () => document.createElement('canvas');
+      await window.exportPayslipImage(data);
+    }, record);
+    await expect(page.locator('#pdfEarningsBody tr:not(.subtotal) td.right')).toHaveText(lines);
+    await expect(page.locator('#pdfEarningsBody .subtotal td.right')).toHaveText('Rp ' + total);
+    await expect(page.locator('#pdfNetPay')).toHaveText('Rp ' + total);
+  }
+  expect(errors).toEqual([]);
+});
