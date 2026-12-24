@@ -1,7 +1,8 @@
 import { parseYm } from '../payroll-month.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { payrollLocked, calculateRuleBreakdown, getEffectiveWorkerConfig, resolveLoan } from '../payroll-utils.js';
+import { BONUS_KERAJINAN, formatMoney, parseMoney, rupiah, remainingLoan, payslipPayload,
+  payrollLocked, calculateRuleBreakdown, getEffectiveWorkerConfig, resolveLoan } from '../payroll-utils.js';
 import { requireWages, wageKeys, editValues, mergeDraft, payrollStore, trustedPayroll, validateName, validateRules } from '../payroll-transactions.js';
 
 test('protected history hides destructive actions even for partial metadata', () => {
@@ -269,4 +270,43 @@ test('an existing finalized input prevents a second Lombok post for its period',
   const id = workerName + '__' + month;
   const { store } = setup({ ['payroll_inputs/' + id]: { status: 'finalized', finalizedRecordId: id } });
   await assert.rejects(store.submitLombok({ workerName, month }), /already has a payroll input/);
+});
+
+test('money inputs strip non-digits while displayed amounts retain sign and round once', () => {
+  for (const [value, formatted, parsed] of [
+    [undefined, '', 0], [null, '', 0], ['', '', 0], ['invalid', '', 0], [0, '0', 0],
+    ['001,234', '1,234', 1234], [-2.5, '25', 25], ['-7', '7', 7]
+  ]) {
+    assert.equal(formatMoney(value), formatted);
+    assert.equal(parseMoney(value), parsed);
+  }
+  for (const [value, label] of [[undefined, '0'], ['invalid', '0'], [0, '0'], ['2.5', '3'],
+    [-2.5, '-2'], [-0.5, '-0'], [1234.4, '1,234']]) assert.equal(rupiah(value), 'Rp ' + label);
+});
+
+test('remaining loan preserves subtraction, payoff, floor and caller coercion', () => {
+  for (const [balance, deduction, expected] of [
+    [7, 2, 5], [7, 7, 0], [7, 8, 0], [0, 0, 0], [-1, 1, 0], [2, -1, 3],
+    ['3', '1', 2], [2.5, 1, 1.5], [undefined, 1, NaN]
+  ]) assert.equal(remainingLoan(balance, deduction), expected);
+});
+
+test('individual and bulk payslip payload preserves overrides, rounding, bonuses and loan caps', () => {
+  const workerName = 'Synthetic';
+  const wages = { [workerName]: { defaultGajiPokok: 7, uangMakan: 2, insentif: 1,
+    kasbonLama: 5, potonganKasbon: 2, kasbonKantor: 1 } };
+  const record = { workerName, hasKerajinanBonus: true, metrics: { share: 3 },
+    appliedRules: [{ id: 'share', type: 'percentage', rate: 50 }] };
+  const normal = payslipPayload(record, wages, {});
+  assert.equal(normal.totalWage, 9 + BONUS_KERAJINAN);
+  assert.equal(normal.sisaKasbon, 3);
+  assert.equal(normal.potonganKasbon, 2);
+  assert.equal(normal.appliedRules[0].id, 'share');
+  const lombok = payslipPayload({ ...record, isLombok: true, insentif: 0, potonganKasbon: 8 }, wages, {});
+  assert.equal(lombok.totalWage, 5);
+  assert.equal(lombok.potonganKasbon, 5);
+  assert.equal(lombok.sisaKasbon, 0);
+  assert.equal(lombok.ruleFlags.excludeKerajinan, true);
+  assert.equal(payslipPayload({ workerName }, {}, {}).totalWage, 0);
+  assert.throws(() => payslipPayload({ workerName, snapshotStatus: 'complete' }, wages, {}), /Historical amounts/);
 });
