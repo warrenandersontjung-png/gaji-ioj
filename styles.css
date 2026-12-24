@@ -4,9 +4,10 @@
 
 :root {
   color-scheme: dark;
-  --c-base: 15 15 17;
-  --c-panel: 24 24 27;
-  --c-inset: 21 21 24;
+  --c-base: 9 9 11;
+  --surface-ink: 255 255 255;
+  --c-panel: 21 21 24;
+  --c-inset: 28 28 30;
   --c-line: 47 47 52;
   --c-line-soft: 63 63 70;
   --c-fg: 250 250 250;
@@ -25,6 +26,7 @@
 
 html.light {
   color-scheme: light;
+  --surface-ink: 0 0 0;
   --c-base: 247 247 248;
   --c-panel: 255 255 255;
   --c-inset: 250 250 249;
@@ -53,6 +55,13 @@ html {
   scroll-behavior: smooth;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
+
+body.font-sans, body .font-mono {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
+}
+
+body { font-variant-numeric: tabular-nums; }
+body :is(h1, h2, h3, h4) { letter-spacing: -0.02em; }
 
 body {
   background-color: rgb(var(--c-base));
@@ -128,8 +137,8 @@ body {
   min-width: 0;
   max-width: 100%;
   width: 100%;
-  background-color: rgb(var(--c-inset));
-  border: 1px solid rgb(var(--c-line-soft) / 0.75);
+  background-color: rgb(var(--surface-ink) / 0.06);
+  border: 1px solid transparent;
   color: rgb(var(--c-fg));
   border-radius: 0.5rem;
   padding: 0.68rem 0.8rem;
@@ -149,7 +158,7 @@ body {
 
 select.field {
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23ef4444' stroke-width='2.2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23a1a1aa' stroke-width='2.2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.85rem center;
   background-size: 1.1rem;
@@ -158,12 +167,12 @@ select.field {
 }
 
 html.light select.field {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23b91c1c' stroke-width='2.2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2352525b' stroke-width='2.2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
 }
 
 input[type="month"].field,
 input[type="date"].field {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ef4444' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2' ry='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2' ry='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.9rem center;
   background-size: 1.15rem;
@@ -173,7 +182,7 @@ input[type="date"].field {
 
 html.light input[type="month"].field,
 html.light input[type="date"].field {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b91c1c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2' ry='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2' ry='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E");
 }
 
 input[type="month"]::-webkit-calendar-picker-indicator,
@@ -755,7 +764,7 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
 }
 
 .payroll-sort-button {
-  font-variant-emoji: text;
+
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -766,7 +775,23 @@ body.portal-sidebar-collapsed .portal-sidebar #exitSessionBtn {
   cursor: pointer;
 }
 
-.payroll-sort-button:hover,
+/* The existing renderer updates the hidden span and aria-sort together. */
+.payroll-sort-button svg {
+  width: 0.75rem;
+  height: 1rem;
+  flex: none;
+  fill: none;
+  stroke: rgb(var(--c-dim));
+  stroke-width: 1.5;
+}
+
+[aria-sort="ascending"] .payroll-sort-button path:first-child,
+[aria-sort="descending"] .payroll-sort-button path:last-child {
+  stroke: rgb(var(--c-fg));
+  stroke-width: 2;
+}
+
+.payroll-sort-button:hover { color: rgb(var(--c-fg)); }
 .payroll-sort-button:focus-visible {
   color: rgb(var(--c-brand));
   outline: none;
@@ -871,8 +896,7 @@ body.portal-sidebar-collapsed .portal-sidebar-brand {
 }
 
 .page-heading {
-  min-height: 3.5rem;
-  border-bottom: 1px solid rgb(var(--c-line));
+  min-height: 2.5rem;
 }
 
 .page-heading h1 {
@@ -904,8 +928,23 @@ body.portal-sidebar-collapsed .portal-sidebar-brand {
 }
 
 .payroll-summary {
-  padding: 1.25rem 0;
-  border-bottom: 1px solid rgb(var(--c-line));
+  margin-top: 0.875rem;
+  padding: 1.25rem;
+  border-radius: 0.875rem;
+}
+
+.payroll-summary, .payroll-table-scroll {
+  background: rgb(var(--c-panel));
+  border: 1px solid rgb(var(--surface-ink) / 0.07);
+}
+
+#payrollTableHead, #payrollTableFooter, #payrollTableBody > tr {
+  border-color: rgb(var(--surface-ink) / 0.07);
+}
+
+#payrollTableBody [data-clear-payroll-filters],
+#tableContent:has(#payrollTableBody [data-clear-payroll-filters]) nav[aria-label="Payroll pages"] {
+  display: none;
 }
 
 .payroll-summary .text-muted { font-weight: 400; }
@@ -931,21 +970,23 @@ body.portal-sidebar-collapsed .portal-sidebar-brand {
   width: min(100%, 27rem);
 }
 
-.bulk-payslip-download {
-  padding: 0.65rem 0.5rem;
-  background: rgb(var(--c-panel));
-  border-color: rgb(var(--c-line-soft));
+.bulk-payslip-download { padding: 0.65rem 0.5rem; }
+.bulk-payslip-download:disabled { opacity: 0.75; }
+#tableContent [data-clear-payroll-filters] { padding: 0.45rem 0.75rem; }
+
+:is(.bulk-payslip-download, #themeToggleBtn, #exitSessionBtn, #tableContent [data-clear-payroll-filters]) {
+  background: rgb(var(--surface-ink) / 0.08);
+  border: 1px solid rgb(var(--surface-ink) / 0.10);
+  color: rgb(var(--c-fg-soft));
+  box-shadow: none;
+}
+
+#themeToggleBtn svg, #exitSessionBtn svg { color: inherit; }
+
+:is(.bulk-payslip-download, #themeToggleBtn, #exitSessionBtn, #tableContent [data-clear-payroll-filters]):hover:not(:disabled) {
+  background: rgb(var(--surface-ink) / 0.14);
   color: rgb(var(--c-fg));
 }
-
-#exportExcelBtn {
-  background: rgb(var(--c-brand) / 0.08);
-  border-color: rgb(var(--c-brand) / 0.32);
-}
-
-#exportExcelBtn svg { color: rgb(var(--c-brand)); }
-.bulk-payslip-download:disabled { opacity: 0.75; }
-.bulk-payslip-download:hover:not(:disabled) { border-color: rgb(var(--c-muted)); }
 
 @media (max-width: 40rem) {
   .payroll-summary { flex-direction: column; align-items: flex-start; }
