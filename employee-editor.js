@@ -1,5 +1,5 @@
 import { normalizeRule, slugifyRuleId } from './payroll-utils.js';
-import { editValues, validateName } from './payroll-transactions.js';
+import { wageKeys, editValues, validateName } from './payroll-transactions.js';
 
 const $ = id => document.getElementById(id);
 
@@ -28,13 +28,14 @@ export function createEmployeeEditor({ state, store, wagesReady, formatMoney, pa
     }
   }
 
-  function openEditWorkerModal(cat, name) {
+  function openEditWorkerModal(cat, name, { added = false } = {}) {
     if (isSaving) return;
-    if (Object.values(state.wages[name] || {}).some(value => !Number.isSafeInteger(value) || value < 0)) {
+    if (!wagesReady()) { toast('Wait for wage settings to load before editing.', 'error'); return; }
+    if (Object.values(state.wages[name] || {}).some(value =>
+      value !== undefined && (!Number.isSafeInteger(value) || value < 0))) {
       toast('Wage settings contain invalid or fractional rupiah amounts. Verify them before editing.', 'error');
       return;
     }
-    if (!wagesReady()) { toast('Wait for wage settings to load before editing.', 'error'); return; }
     editError('');
     editingWorkerTarget = { cat, name, original: editValues(state.wages[name], state.rosterDocs[cat]?.workerRules?.[name]) };
     const modal = $('editWorkerModal');
@@ -44,11 +45,14 @@ export function createEmployeeEditor({ state, store, wagesReady, formatMoney, pa
     $('editWorkerName').value = name;
 
     const wageCfg = state.wages[name] || {};
-    $('editWorkerGajiPokok').value = formatMoney(wageCfg.defaultGajiPokok || 0);
-    $('editWorkerInsentif').value = formatMoney(wageCfg.insentif || 0);
-    $('editWorkerUangMakan').value = formatMoney(wageCfg.uangMakan || 0);
-    $('editWorkerKasbonLama').value = formatMoney(wageCfg.kasbonLama || 0);
-    $('editWorkerPotonganKasbon').value = formatMoney(wageCfg.potonganKasbon || 0);
+    const notice = $('editWorkerNotice');
+    notice.hidden = !added;
+    notice.textContent = added ? 'Employee added to the roster. Complete wage and loan settings before finalizing payroll.' : '';
+    for (const key of wageKeys) {
+      const input = modal.querySelector('[data-wage-field="' + key + '"]');
+      const value = wageCfg[key];
+      input.value = value === undefined ? '' : formatMoney(value);
+    }
     updateEditWorkerSisaKasbonLive();
 
     const override = state.rosterDocs[cat]?.workerRules?.[name] || {};

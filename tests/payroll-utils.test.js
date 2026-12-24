@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateRuleBreakdown, getEffectiveWorkerConfig, resolveLoan } from '../payroll-utils.js';
-import { editValues, mergeDraft, payrollStore, trustedPayroll, validateName, validateRules } from '../payroll-transactions.js';
+import { requireWages, wageKeys, editValues, mergeDraft, payrollStore, trustedPayroll, validateName, validateRules } from '../payroll-transactions.js';
 
 test('characterize mixed earnings, rounding, snapshot fallback and loan caps', () => {
   const appliedRules = [
@@ -30,6 +30,18 @@ test('characterize mixed earnings, rounding, snapshot fallback and loan caps', (
 const fixed = { id: 'allowance', type: 'fixed', rate: 100 };
 const roster = { category: 'A', workers: ['Alice'], rules: [fixed] };
 const wage = { kasbonLama: 500, potonganKasbon: 100, defaultGajiPokok: 1000 };
+Object.assign(wage, { insentif: 0, uangMakan: 0 });
+
+test('owner payroll requires explicit settings, including intentional zeros', () => {
+  const complete = Object.fromEntries(wageKeys.map(key => [key, 0]));
+  assert.equal(requireWages(complete), complete);
+  assert.throws(() => requireWages(), /Payroll blocked/);
+  for (const key of wageKeys) {
+    for (const value of [undefined, null, '', '0', -1, Infinity, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      assert.throws(() => requireWages({ ...complete, [key]: value }), /Payroll blocked/);
+    }
+  }
+});
 
 test('fixed allowance uses the configured snapshot and incentive exclusion wins', () => {
   const result = calculateRuleBreakdown({

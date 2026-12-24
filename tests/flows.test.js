@@ -1,6 +1,8 @@
+import { invalidWages, zeroWages } from './wage-cases.js';
+import { calculateTotalWage } from '../payroll-utils.js';
 import { changeAdmin } from '../team-access.js';
 import * as firestore from 'firebase/firestore';
-import { payrollStore, editValues } from '../payroll-transactions.js';
+import { payrollStore, editValues, wageKeys } from '../payroll-transactions.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -384,16 +386,15 @@ test('Owner finalize and delete: loan is deducted/restored and missing wage conf
     admin
   });
   assert.equal((await getDoc(doc(fixture.owner.db, 'default_wages', NO_WAGE_WORKER))).exists(), false);
-  await finalizePendingInput(fixture.owner.db, noWageInputId);
-  const noWageRecord = await getDoc(doc(fixture.owner.db, 'payroll_records', noWageInputId));
-  assert.equal(noWageRecord.data().defaultGajiPokok, 0);
-  assert.equal(noWageRecord.data().kasbonLama, 0);
-  const createdWage = await getDoc(doc(fixture.owner.db, 'default_wages', NO_WAGE_WORKER));
-  assert.equal(createdWage.data().kasbonLama, 0);
-  await assert.rejects(
-    finalizePendingInput(fixture.owner.db, noWageInputId),
-    (error) => error.code === 'input-not-pending'
-  );
+  const db = fixture.owner.db;
+  const wageRef = doc(db, 'default_wages', NO_WAGE_WORKER);
+  for (const partial of [false, true]) {
+    if (partial) await setDoc(wageRef, { workerName: NO_WAGE_WORKER });
+    await assert.rejects(finalizePendingInput(db, noWageInputId), /Payroll blocked/);
+    assert.equal((await getDoc(doc(db, 'payroll_records', noWageInputId))).exists(), false);
+    assert.equal((await getDoc(doc(db, 'payroll_inputs', noWageInputId))).data().status, 'pending');
+    assert.equal((await getDoc(wageRef)).exists(), partial);
+  }
 });
 
 function employeeEdit(overrides = {}) {
@@ -472,6 +473,73 @@ test('simultaneous case-insensitive renames in separate categories cannot both c
   const rows = await getDocs(collection(db, 'worker_roster'));
   const names = rows.docs.flatMap(row => row.data().workers);
   assert.equal(names.filter(name => name.toLowerCase() === 'duplicate').length, 1);
+});
+
+async function rejectInvalidWages(db, wage, record, submit, input) {
+  const before = input && (await getDoc(input)).data();
+  const audits = async () => (await getDocs(collection(db, 'audit_logs'))).size;
+  const count = await audits();
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const seed = doc(context.firestore(), wage.path);
+    for (const settings of invalidWages()) {
+      if (settings) await setDoc(seed, settings);
+      await assert.rejects(submit(), /Payroll blocked/);
+      assert.deepEqual((await getDoc(wage)).data(), settings);
+      assert.equal((await getDoc(record)).exists(), false);
+      if (input) assert.deepEqual((await getDoc(input)).data(), before);
+    }
+  });
+  assert.equal(await audits(), count);
+}
+
+test('admin office loan stays pending without wages and finalizes unchanged after explicit zeros', async () => {
+  const db = fixture.owner.db;
+  const admin = await createAdmin();
+  const client = await signInAdmin(admin);
+  const store = payrollStore(client.db, firestore, { user: client.auth.currentUser, role: 'admin' });
+  const officeLoan = TEST_MONTH.length;
+  const id = await store.submitInput({
+    workerName: NO_WAGE_WORKER, workerType: 'Gudang', recordMonth: TEST_MONTH,
+    submittedByName: admin.displayName, hasKerajinanBonus: false, metrics: {}, kasbonKantor: officeLoan
+  });
+  const wage = doc(db, 'default_wages', NO_WAGE_WORKER);
+  const input = doc(db, 'payroll_inputs', id);
+  const record = doc(db, 'payroll_records', id);
+  assert.equal((await getDoc(input)).data().status, 'pending');
+  assert.equal((await getDoc(input)).data().kasbonKantor, officeLoan);
+  await assertFails(getDoc(doc(client.db, wage.path)));
+  const submit = () => finalizePendingInput(db, id);
+  await rejectInvalidWages(db, wage, record, submit, input);
+  await setDoc(wage, zeroWages);
+  await submit();
+  const posted = (await getDoc(record)).data();
+  assert.equal((await getDoc(input)).data().status, 'finalized');
+  assert.equal(posted.kasbonKantor, officeLoan);
+  assert.equal(calculateTotalWage(posted), -officeLoan);
+  for (const key of wageKeys) assert.equal(posted[key], 0);
+});
+
+test('a complete Lombok draft cannot replace missing saved wage settings', async () => {
+  const db = fixture.owner.db;
+  const store = payrollStore(db, firestore, ownerActor());
+  const name = NO_WAGE_WORKER;
+  const roster = doc(db, 'worker_roster', 'Gudang');
+  await updateDoc(roster, { workerRules: { [name]: { isLombok: true } } });
+  const wage = doc(db, 'default_wages', name);
+  const record = doc(db, 'payroll_records', name + '__' + TEST_MONTH);
+  const complete = zeroWages;
+  const submit = () => store.submitLombok({
+    workerName: name, month: TEST_MONTH, category: 'Gudang', metrics: {},
+    original: editValues(complete), draft: complete, enteredKasbonKantor: 0, submittedBy: 'Owner'
+  });
+  await rejectInvalidWages(db, wage, record, submit);
+  assert.equal((await getDocs(collection(db, 'audit_logs'))).size, 0);
+  await setDoc(wage, complete);
+  await submit();
+  const posted = (await getDoc(record)).data();
+  for (const key of wageKeys) assert.equal(posted[key], 0);
+  assert.equal(calculateTotalWage(posted), 0);
+  assert.equal((await getDocs(collection(db, 'audit_logs'))).size, 1);
 });
 
 test('Lombok transaction reads current loan settings and refuses a pending input', async () => {
