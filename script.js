@@ -988,6 +988,12 @@ function formatExcelSheetColumns(ws, headers, rows, currencyColIndices = []) {
   }
 }
 
+export function excelTotalEarnings(total, values, bonusKerajinan, dynamicBonuses) {
+  const amount = Number(total);
+  if (total != null && Number.isFinite(amount)) return amount;
+  return values.baseSalary + values.meal + values.insentif + bonusKerajinan + dynamicBonuses;
+}
+
 async function exportPayrollToExcel() {
   if (!state.isOwner || exportExcelBusy) return;
   const records = matchingRecords();
@@ -1019,7 +1025,7 @@ async function exportPayrollToExcel() {
       const b = values.breakdown || {};
       const bonusKerajinan = b.bonusKerajinan || 0;
       const dynamicBonuses = Array.isArray(b.ruleItems) ? b.ruleItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0) : 0;
-      const totalEarnings = Number(b.totalEarnings) || (values.baseSalary + values.meal + values.insentif + bonusKerajinan + dynamicBonuses);
+      const totalEarnings = excelTotalEarnings(b.totalEarnings, values, bonusKerajinan, dynamicBonuses);
 
       totals.baseSalary += values.baseSalary || 0;
       totals.meal += values.meal || 0;
