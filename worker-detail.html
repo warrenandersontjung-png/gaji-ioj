@@ -228,11 +228,10 @@
       BONUS_KERAJINAN,
       payrollLocked, requireLoanBalance, LoanReconciliationError, getRecordWorkerConfig,
       getEffectiveWorkerConfig,
-      resolveLoan,
+      formatMoney, parseMoney, rupiah, remainingLoan,
       isLombokWorker as isLombok,
       isKerajinanEligible,
-      calculateRuleBreakdown,
-      calculateTotalWage
+      calculateRuleBreakdown
     } from "./payroll-utils.js";
 
     const { user, role } = await requireRole(['owner']);
@@ -240,10 +239,7 @@
     const isBulkExport = new URLSearchParams(location.search).get('bulkExport') === '1';
     document.body.classList.remove('hidden');
 
-    const $ = (id) => document.getElementById(id); const nf = new Intl.NumberFormat('en-US');
-    const formatMoney = (v) => { const digits = String(v ?? '').replace(/\D/g, ''); return digits ? nf.format(Number(digits)) : ''; };
-    const parseMoney = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
-    const rupiah = (n) => `Rp ${nf.format(Math.round(Number(n) || 0))}`;
+    const $ = (id) => document.getElementById(id);
 
     function toast(message, type = 'info', ms = 3600) {
       const host = $('toastHost'); const el = document.createElement('div');
@@ -693,8 +689,8 @@
           }
           const oldKasbonLama = Number(oldRec.kasbonLama) || 0;
           const oldPotongan = Number(oldRec.potonganKasbon) || 0;
-          const oldSisa = Math.max(0, oldKasbonLama - oldPotongan);
-          const newSisa = Math.max(0, newKasbonLama - newPotongan);
+          const oldSisa = remainingLoan(oldKasbonLama, oldPotongan);
+          const newSisa = remainingLoan(newKasbonLama, newPotongan);
           const sisaDiff = newSisa - oldSisa;
 
           const oldWageRef = doc(db, 'default_wages', oldName);
@@ -766,7 +762,7 @@
           }
         });
 
-        data = { ...data, id: finalRecordId, workerName: newWorkerName, workerType: newWorkerCategory, recordMonth: newRecordMonth, defaultGajiPokok: newGajiPokok, uangMakan: newUangMakan, insentif: newInsentif, kasbonLama: newKasbonLama, potonganKasbon: newPotongan, kasbonKantor: newKasbonKantor, hasKerajinanBonus: newKerajinan, isLombok: lombokTarget, metrics: newMetrics, appliedRules, ruleFlags, sisaKasbon: Math.max(0, newKasbonLama - newPotongan) };
+        data = { ...data, id: finalRecordId, workerName: newWorkerName, workerType: newWorkerCategory, recordMonth: newRecordMonth, defaultGajiPokok: newGajiPokok, uangMakan: newUangMakan, insentif: newInsentif, kasbonLama: newKasbonLama, potonganKasbon: newPotongan, kasbonKantor: newKasbonKantor, hasKerajinanBonus: newKerajinan, isLombok: lombokTarget, metrics: newMetrics, appliedRules, ruleFlags, sisaKasbon: remainingLoan(newKasbonLama, newPotongan) };
         sessionStorage.setItem('selectedWorker', JSON.stringify(data)); renderPayslipView(data);
         if (returnBtn) returnBtn.href = 'payroll.html#table';
 

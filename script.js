@@ -23,9 +23,8 @@ import {
   getRecordWorkerConfig, recordSettings, payrollLocked, requireLoanBalance, LoanReconciliationError,
   isLombokWorker,
   isKerajinanEligible,
-  resolveLoan,
-  calculateRuleBreakdown,
-  calculateTotalWage
+  formatMoney, parseMoney, rupiah, remainingLoan, payslipPayload,
+  calculateRuleBreakdown
 } from "./payroll-utils.js";
 
 const $  = (id) => document.getElementById(id);
@@ -48,9 +47,6 @@ const pendingInputAttention = new Map();
 let pendingInputQueueRunning = false;
 
 const nf = new Intl.NumberFormat('en-US');
-const formatMoney = (v) => { const digits = String(v ?? '').replace(/\D/g, ''); return digits ? nf.format(Number(digits)) : ''; };
-const parseMoney = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
-const rupiah = (n) => `Rp ${nf.format(Math.round(Number(n) || 0))}`;
 
 function toast(message, type = 'info', ms = 3600) {
   const host = $('toastHost'); if (!host) return;
@@ -334,7 +330,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
         const cfg = requireWages(wageSnap.data());
         const kasbonLama = cfg.kasbonLama || 0, setting = cfg.potonganKasbon || 0;
         const potongan = kasbonLama > 0 && setting > 0 ? Math.min(setting, kasbonLama) : 0;
-        const sisaKasbon = Math.max(0, kasbonLama - potongan);
+        const sisaKasbon = remainingLoan(kasbonLama, potongan);
 
         store.audit(transaction, 'payroll.create', 'payroll_records', recordRef.id);
         transaction.set(recordRef, {
@@ -935,10 +931,7 @@ async function downloadAllPayslips() {
       const record = records[index];
       setBulkPayslipButtonState({ working: true, current: index + 1, total: records.length });
       try {
-        const settings = recordSettings(record, wages[record.workerName]);
-        const workerCfg = getRecordWorkerConfig(record, rosterDocs);
-        const loan = resolveLoan(record, settings);
-        const payload = { ...settings, ...record, ...loan, appliedRules: workerCfg.rules, ruleFlags: { isLombok: workerCfg.isLombok, excludeBaseSalary: workerCfg.excludeBaseSalary, excludeInsentif: workerCfg.excludeInsentif, excludeKerajinan: workerCfg.excludeKerajinan }, isLombok: isLombokWorker(record, workerCfg), totalWage: calculateTotalWage(record, settings, workerCfg) };
+        const payload = payslipPayload(record, wages, rosterDocs);
         const blob = await renderer.contentWindow.exportPayslipImage(payload);
         const base = `Payslip_${filenameSafe(record.workerName, 'Employee')}_${filenameSafe(record.recordMonth, 'Period')}`;
         let fileName = `${base}.jpg`, duplicate = 2;
@@ -1658,10 +1651,7 @@ if (state.isOwner) {
 
 function openPayslip(record) {
   if (!state.isOwner) return;
-  const settings = recordSettings(record, state.wages[record.workerName]);
-  const workerCfg = getRecordWorkerConfig(record, state.rosterDocs);
-  const loan = resolveLoan(record, settings);
-  const payload = { ...settings, ...record, ...loan, appliedRules: workerCfg.rules, ruleFlags: { isLombok: workerCfg.isLombok, excludeBaseSalary: workerCfg.excludeBaseSalary, excludeInsentif: workerCfg.excludeInsentif, excludeKerajinan: workerCfg.excludeKerajinan }, isLombok: isLombokWorker(record, workerCfg), totalWage: calculateTotalWage(record, settings, workerCfg) };
+  const payload = payslipPayload(record, state.wages, state.rosterDocs);
   writeFilterState(); try { sessionStorage.setItem('selectedWorker', JSON.stringify(payload)); } catch (_err) { toast('Storage error — could not open the payslip.', 'error'); return; }
   window.location.href = 'worker-detail.html';
 }

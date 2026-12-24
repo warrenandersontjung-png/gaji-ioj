@@ -100,6 +100,16 @@ export function isKerajinanEligible(record, workerConfig = null) {
   return record?.hasKerajinanBonus === true || record?.hasKerajinanBonus === "true";
 }
 
+const nf = new Intl.NumberFormat('en-US');
+export const formatMoney = (v) => { const digits = String(v ?? '').replace(/\D/g, ''); return digits ? nf.format(Number(digits)) : ''; };
+export const parseMoney = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
+export const rupiah = (n) => `Rp ${nf.format(Math.round(Number(n) || 0))}`;
+
+// Callers retain their own input coercion and deduction caps.
+export function remainingLoan(balance, deduction) {
+  return Math.max(0, balance - deduction);
+}
+
 export function resolveLoan(record = {}, settings = {}) {
   settings = recordSettings(record, settings);
   const kasbonLama = Math.max(
@@ -119,7 +129,7 @@ export function resolveLoan(record = {}, settings = {}) {
     kasbonLama,
     potonganKasbon: potongan,
     kasbonKantor,
-    sisaKasbon: Math.max(0, kasbonLama - potongan)
+    sisaKasbon: remainingLoan(kasbonLama, potongan)
   };
 }
 
@@ -193,6 +203,25 @@ export function calculateRuleBreakdown(record = {}, settings = {}, workerConfig 
 export function calculateTotalWage(record = {}, settings = {}, workerConfig = null) {
   return calculateRuleBreakdown(record, settings, workerConfig).netPay;
 }
+
+export function payslipPayload(record, wages, rosterDocs) {
+  const settings = recordSettings(record, wages[record.workerName]);
+  const workerCfg = getRecordWorkerConfig(record, rosterDocs);
+  const loan = resolveLoan(record, settings);
+  return {
+    ...settings, ...record, ...loan,
+    appliedRules: workerCfg.rules,
+    ruleFlags: {
+      isLombok: workerCfg.isLombok,
+      excludeBaseSalary: workerCfg.excludeBaseSalary,
+      excludeInsentif: workerCfg.excludeInsentif,
+      excludeKerajinan: workerCfg.excludeKerajinan
+    },
+    isLombok: isLombokWorker(record, workerCfg),
+    totalWage: calculateTotalWage(record, settings, workerCfg)
+  };
+}
+
 export function payrollLocked(record) {
   return Object.hasOwn(record, 'employeeId') || Object.hasOwn(record, 'snapshotStatus');
 }
