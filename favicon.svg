@@ -1,5 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#0a0a0b"/>
-  <rect x="4" y="4" width="56" height="56" rx="12" fill="none" stroke="#dc2626" stroke-width="3"/>
-  <path d="M32 14v36M42 22c0-4.4-4.5-6-10-6s-10 2.4-10 6.5c0 4.8 6.5 6 10 7 4.2 1.2 10 2.4 10 7.5 0 4.4-4.5 7-10 7s-10-2-10-6.5" fill="none" stroke="#ef4444" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 1040" preserveAspectRatio="xMidYMid meet">
+  <rect width="1040" height="1040" rx="224" fill="#0a0a0b"/>
+  <g transform="translate(28 408)" fill="#f00">
+    <path d="M96 0H983L935 224H98L80 204H132Q145 204 148 190L152 174Q154 160 132 160H16L0 137H142Q161 137 163 125L171 90Q173 82 163 82H53L36 62H219Q231 62 234 74L268 195H352L449 68Q454 62 462 62L472 24H388L380 60Q392 64 383 76L342 132L325 74Q322 64 338 60L347 24H109Z"/>
+    <path fill="#0a0a0b" d="M447 195L489 24H561L643 115L667 24H717L675 195H605L522 102L498 195Z
+      M934 24L921 76H870Q867 54 829 54Q805 54 805 67C805 94 920 69 920 138Q920 201 802 201L694 195L709 136H769Q767 164 805 164Q837 164 837 150C837 125 726 146 726 74Q726 6 934 24Z"/>
+  </g>
 </svg>
