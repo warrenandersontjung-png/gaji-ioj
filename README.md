@@ -15,3 +15,4 @@ test fixture for local testing. Opening the site directly loads its configured F
 - [Architecture](handbook/ARCHITECTURE.md)
 - [Testing](handbook/TESTING.md)
 - [Release checklist](handbook/DEPLOYMENT.md)
+- [Encrypted backup and emulator restore drill](docs/BACKUP_RUNBOOK.md)
