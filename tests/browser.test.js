@@ -3,7 +3,7 @@ import test from 'node:test';
 import { expect } from '@playwright/test';
 import { localApp } from './browser-fixture.js';
 import { randomUUID } from 'node:crypto';
-import { collection, doc, setDoc, getDocFromServer, getDocs, Timestamp } from 'firebase/firestore';
+import { collection, doc, setDoc, getDocFromServer, getDocs, deleteDoc, Timestamp } from 'firebase/firestore';
 import { calculateTotalWage } from '../payroll-utils.js';
 
 test('Team creates and revokes synthetic access without replacing the owner session', async t => {
@@ -61,7 +61,13 @@ test('mobile owner rejects missing or invalid saved settings and posts explicit 
     }
     expect((await getDocs(collection(db, 'audit_logs'))).size).toBe(0);
     await setDoc(wage, zeroWages);
+    const occupied = doc(db, 'payroll_inputs', id);
+    await setDoc(occupied, { status: 'finalized', finalizedRecordId: id });
     await submit.click();
+    await expect(owner.locator('#toastHost')).toContainText('already has a payroll input');
+    expect((await getDocFromServer(record)).exists()).toBe(false);
+    await deleteDoc(occupied);
+    await submit.press('Enter');
     await expect(owner.locator('#toastHost')).toContainText('submitted successfully');
     const posted = (await getDocFromServer(record)).data();
     expect(posted).toMatchObject(zeroWages);
@@ -82,6 +88,15 @@ test('admin can send office loan input without seeing owner wage setup errors', 
   const id = worker + '__' + await admin.inputValue('#recordMonth');
   await admin.click('#submitPayrollBtn');
   await expect(admin.locator('#toastHost')).toContainText('submitted for review');
+  await expect(admin.locator('#toastHost')).toContainText(await admin.inputValue('#recordMonth'));
+  await expect(admin.locator('#adminInputsList')).toContainText(worker);
+  const oldRowRemoved = await admin.evaluate(() => {
+    const filter = document.querySelector('#adminInputsMonthFilter');
+    filter.value = filter.value === '2031-01' ? '2031-02' : '2031-01';
+    filter.dispatchEvent(new Event('change'));
+    return document.querySelector('#adminInputsList').textContent;
+  });
+  expect(oldRowRemoved).not.toContain(worker);
   const owner = await login('owner', 1440);
   await expect(owner.locator('#pendingInputsList')).toContainText('Payroll blocked');
   await expect(admin.locator('#workerRosterSection')).toHaveCount(0);
@@ -260,7 +275,7 @@ async function loanCase(t, overrides = {}) {
     }
   }
   t.after(() => expect(errors).toEqual([]));
-  return { page, row, remove, setWage, read, rejectBadBalances, payroll };
+  return { seed, id, page, row, remove, setWage, read, rejectBadBalances, payroll };
 }
 
 test('delete preserves record, input and audit on bad balances and restores exactly from zero', async t => {
@@ -315,4 +330,96 @@ test('linked history visibly explains why Delete and Edit are unavailable', asyn
   await expect(page.locator('#recordLock')).toBeVisible();
   await expect(page.locator('#recordLock')).toHaveText(note);
   await expect(page.locator('#editRecordBtn')).toBeHidden();
+});
+
+test('month move preserves finalized input links and refuses occupied targets before writing', async t => {
+  const { page, row, read, seed, id, payroll } = await loanCase(t);
+  const target = payroll.recordMonth === '2031-01' ? '2031-02' : '2031-01';
+  const targetId = payroll.workerName + '__' + target;
+  const before = await read();
+  await row.locator('.view-btn').click();
+  await page.click('#editRecordBtn');
+  await page.fill('#editRecordMonth', target);
+  const submit = () => page.click('#editForm button[type=submit]');
+  await submit();
+  await expect(page.locator('#toastHost')).toContainText('source month has a payroll input');
+  expect(await read()).toEqual(before);
+  await seed(async db => {
+    expect((await getDocFromServer(doc(db, 'payroll_records', targetId))).exists()).toBe(false);
+    await deleteDoc(doc(db, 'payroll_inputs', id));
+    await setDoc(doc(db, 'payroll_inputs', targetId), { ...before.input, recordMonth: target, finalizedRecordId: targetId });
+  });
+  const unlinked = await read();
+  await submit();
+  await expect(page.locator('#toastHost')).toContainText('target month has a payroll input');
+  expect(await read()).toEqual(unlinked);
+  const legacy = randomUUID();
+  await seed(async db => {
+    await deleteDoc(doc(db, 'payroll_inputs', targetId));
+    await setDoc(doc(db, 'payroll_records', legacy), { ...payroll, recordMonth: target });
+  });
+  await submit();
+  await expect(page.locator('#toastHost')).toContainText('already exists for ' + target);
+  expect(await read()).toEqual(unlinked);
+  await seed(db => deleteDoc(doc(db, 'payroll_records', legacy)));
+  await submit();
+  await expect(page.locator('#editModal')).toBeHidden();
+  expect((await read()).record).toBeUndefined();
+  await seed(async db => {
+    const moved = (await getDocFromServer(doc(db, 'payroll_records', targetId))).data();
+    expect(moved.recordMonth).toBe(target);
+    expect(calculateTotalWage(moved)).toBe(calculateTotalWage(payroll));
+  });
+});
+
+test('month mismatch prevents deleting an unrelated input or changing the loan', async t => {
+  const { page, remove, read, seed, id, setWage } = await loanCase(t);
+  await setWage(zeroWages);
+  const { input } = await read();
+  await seed(db => setDoc(doc(db, 'payroll_inputs', id), { ...input, recordMonth: '2001-01' }));
+  const before = await read();
+  await remove();
+  await expect(page.locator('#toastHost')).toContainText('Payroll input does not match');
+  expect(await read()).toEqual(before);
+});
+
+test('month errors keep malformed history visible but prevent mislabeled exports and deletion', async t => {
+  const { page, seed, payroll } = await loanCase(t);
+  const workerName = randomUUID();
+  await seed(db => setDoc(doc(db, 'payroll_records', randomUUID()), { ...payroll, workerName, recordMonth: '2030-13' }));
+  await page.click('#clearPeriodFilterBtn');
+  const row = page.locator('#payrollTableBody tr').filter({ hasText: workerName }).first();
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText('Jan 2031');
+  for (const button of ['#exportExcelBtn', '#downloadAllPayslipsBtn']) {
+    await page.click(button);
+    const notice = page.locator('#toastHost .toast-error').last();
+    await expect(notice).toContainText('Export blocked');
+    await notice.evaluate(el => el.remove());
+  }
+  await row.locator('.delete-btn').click();
+  await expect(page.locator('#toastHost')).toContainText('Cannot delete');
+  await row.locator('.view-btn').click();
+  await expect(page.locator('#periodDisplay')).toHaveText('N/A');
+  await page.click('#downloadPdfBtn');
+  await expect(page.locator('#toastHost')).toContainText('Export blocked');
+});
+
+test('month changes after opening the edit modal prevent a stale save', async t => {
+  const { page, seed, row, id, read, payroll } = await loanCase(t);
+  await row.locator('.view-btn').click();
+  await page.click('#editRecordBtn');
+  await expect(page.locator('#editModal')).toBeVisible();
+  await expect(page.locator('#editRecordMonth')).toHaveValue(payroll.recordMonth);
+  const recordMonth = payroll.recordMonth === '2031-01' ? '2031-02' : '2031-01';
+  await seed(db => setDoc(doc(db, 'payroll_records', id), { ...payroll, recordMonth }));
+  const before = await read();
+  await page.click('#editForm button[type=submit]');
+  await expect(page.locator('#toastHost')).toContainText('Record changed');
+  expect(await read()).toEqual(before);
+  await page.reload();
+  await page.click('#editRecordBtn');
+  await expect(page.locator('#toastHost')).toContainText('Reopen it from payroll');
+  await expect(page.locator('#editModal')).toBeHidden();
+  expect(await read()).toEqual(before);
 });

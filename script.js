@@ -1,3 +1,4 @@
+import { validMonth, parseYm, PeriodError } from './payroll-month.js';
 import { monthlyPayroll, readHistory, matchesPayroll, payrollSummary, tablePager } from './payroll-pages.js';
 import { createEmployeeEditor } from './employee-editor.js';
 import { createMetricFields } from './payroll-fields.js';
@@ -291,7 +292,7 @@ function buildMetrics(category, workerName, prefix = '') {
 $('payrollForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const workerName = workerSelect.value, category = workerTypeSelect.value, month = $('recordMonth').value;
-  if (!workerName || !category || !month) { toast('Please select a worker and payroll month.', 'error'); return; }
+  if (!workerName || !category || !validMonth(month)) { toast('Please select a worker and payroll month.', 'error'); return; }
   if (getLombokNames().has(workerName)) { toast('That worker is Lombok-only and cannot be filed from this form.', 'error'); return; }
   if (!state.isOwner && !state.allowedCategories.includes(category)) { toast('You are not authorized to submit for this category.', 'error'); return; }
 
@@ -321,6 +322,9 @@ $('payrollForm').addEventListener('submit', async (e) => {
           dupErr.code = 'duplicate-record';
           throw dupErr;
         }
+        if (inputSnap.exists() && inputSnap.data().status !== 'pending') {
+          throw new PeriodError('This month already has a payroll input. Review it before filing.');
+        }
         if (inputSnap.exists() && inputSnap.data().status === 'pending') {
           const pendingErr = new Error('PENDING_INPUT_EXISTS');
           pendingErr.code = 'pending-input-exists';
@@ -346,14 +350,14 @@ $('payrollForm').addEventListener('submit', async (e) => {
       });
 
       if (historyResult) selectMonth(activeMonth);
-      toast(`Record for ${workerName} submitted successfully.`, 'success');
+      toast(`Record for ${workerName} submitted successfully for ${month}.`, 'success');
     } else {
       await store.submitInput({
         workerName, workerType: category, recordMonth: month, hasKerajinanBonus,
         kasbonKantor, metrics, submittedByName: state.user || 'Admin'
       });
 
-      toast(`Input for ${workerName} submitted for review.`, 'success');
+      toast(`Input for ${workerName} (${month}) submitted for review.`, 'success');
     }
 
     regularFields.submitted(workerName, month);
@@ -375,7 +379,7 @@ if (state.isOwner) {
   $('lombokForm')?.addEventListener('submit', async (e) => {
   e.preventDefault(); if (!state.isOwner) { toast('Only the owner can file Lombok records.', 'error'); return; }
   const workerName = $('lombokWorker').value, category = getLombokCategory(workerName), month = $('lombokRecordMonth').value;
-  if (!workerName || !category || !month) { toast('Please select a Lombok worker and payroll month.', 'error'); return; }
+  if (!workerName || !category || !validMonth(month)) { toast('Please select a Lombok worker and payroll month.', 'error'); return; }
 
   const submitBtn = $('lombokSubmitBtn'); submitBtn.disabled = true;
   try {
@@ -395,7 +399,7 @@ if (state.isOwner) {
       enteredKasbonKantor, submittedBy: state.user || 'Owner' });
 
     if (historyResult) selectMonth(activeMonth);
-    toast(`Lombok record for ${workerName} submitted successfully.`, 'success');
+    toast(`Lombok record for ${workerName} submitted successfully for ${month}.`, 'success');
     lombokFields.submitted(workerName, month);
     if ($('lombokWorker').value !== workerName || $('lombokRecordMonth').value !== month) return;
     lombokFormDirty = false;
@@ -462,7 +466,7 @@ function selectMonth(month) {
   historyRequest?.abort();
   historyRequest = null;
   historyResult = null;
-  const selected = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : activeMonth;
+  const selected = validMonth(month) ? month : activeMonth;
   activeMonth = selected;
   $('overviewMonthFilter').value = selected;
   $('tablePeriodFilter').value = selected;
@@ -599,6 +603,7 @@ function enqueuePendingInputs() {
 async function processPendingInputQueue() {
   if (!state.isOwner || pendingInputQueueRunning) return;
   pendingInputQueueRunning = true;
+  const processedMonths = new Set();
   let processedCount = 0;
   try {
     while (pendingInputQueue.length > 0) {
@@ -609,6 +614,7 @@ async function processPendingInputQueue() {
       try {
         const result = await finalizePendingInput(item.id);
         if (result.success) {
+          processedMonths.add(item.recordMonth);
           processedCount += 1;
           pendingInputAttention.delete(item.id);
         } else if (result.code !== 'input-not-pending') {
@@ -629,7 +635,7 @@ async function processPendingInputQueue() {
     pendingInputQueueRunning = false;
   }
   if (processedCount > 0) {
-    toast(`Processed ${processedCount} submitted input${processedCount === 1 ? '' : 's'}.`, 'success');
+    toast(`Processed ${processedCount} submitted input${processedCount === 1 ? '' : 's'} for ${[...processedMonths].sort().join(', ')}.`, 'success');
   }
 }
 
@@ -788,8 +794,13 @@ async function deleteAdminInput(inputId, workerName, recordMonth) {
 function subscribeAdminInputs(month) {
   if (unsubAdminInputs) { unsubAdminInputs(); unsubAdminInputs = null; }
   if (state.isOwner) return;
-  if (!month || !state.uid || state.allowedCategories.length === 0) {
-    state.inputs = [];
+  state.inputs = [];
+  $('adminInputsList').textContent = 'Loading submitted inputs…';
+  if (!validMonth(month) || !state.uid || state.allowedCategories.length === 0) {
+    if (!validMonth(month)) {
+      $('adminInputsList').textContent = 'Select a valid payroll month.';
+      return;
+    }
     renderAdminInputs();
     return;
   }
@@ -799,6 +810,7 @@ function subscribeAdminInputs(month) {
     where('submittedByUid', '==', state.uid)
   );
   unsubAdminInputs = onSnapshot(q, (snap) => {
+    if ($('adminInputsMonthFilter').value !== month) return;
     state.inputs = snap.docs
       .map((d) => {
         const data = d.data();
@@ -814,6 +826,8 @@ function subscribeAdminInputs(month) {
       .sort((a, b) => b._tsMs - a._tsMs);
     renderAdminInputs();
   }, (err) => {
+    if ($('adminInputsMonthFilter').value !== month) return;
+    $('adminInputsList').textContent = 'Could not load submitted inputs.';
     console.error('payroll_inputs listener error:', err);
     toast(err?.code === 'permission-denied' ? 'Permission denied loading submitted inputs.' : 'Could not load submitted inputs.', 'error');
   });
@@ -873,8 +887,9 @@ function zipPeriodLabel(records) {
   const periods = [...new Set(records.map((record) => record.recordMonth).filter(Boolean))].sort();
   if (!periods.length) return 'Undated';
   const periodEnd = (month) => {
-    const [year, monthNumber] = month.split('-').map(Number);
-    return `${year}-${String(monthNumber).padStart(2, '0')}-${String(new Date(year, monthNumber, 0).getDate()).padStart(2, '0')}`;
+    const end = parseYm(month);
+    end.setMonth(end.getMonth() + 1, 0);
+    return `${month}-${end.getDate()}`;
   };
   return `${periods[0]}-01_to_${periodEnd(periods.at(-1))}`;
 }
@@ -901,6 +916,7 @@ async function getBulkPayslipRenderer() {
 async function downloadAllPayslips() {
   if (!state.isOwner || bulkPayslipBusy) return;
   const records = matchingRecords();
+  if (records.some(r => !validMonth(r.recordMonth))) return toast('Export blocked: invalid payroll month in the selection.', 'error');
   if (!records.length) { toast('No payslips match the current filters.', 'error'); setBulkPayslipButtonState(); return; }
 
   const button = $('downloadAllPayslipsBtn');
@@ -982,6 +998,7 @@ function formatExcelSheetColumns(ws, headers, rows, currencyColIndices = []) {
 async function exportPayrollToExcel() {
   if (!state.isOwner || exportExcelBusy) return;
   const records = matchingRecords();
+  if (records.some(r => !validMonth(r.recordMonth))) return toast('Export blocked: invalid payroll month in the selection.', 'error');
   if (!records.length) { toast('No records match the current filters.', 'error'); setExportExcelButtonState(); return; }
 
   setExportExcelButtonState({ working: true });
@@ -1124,14 +1141,6 @@ async function exportPayrollToExcel() {
 
 $('exportExcelBtn')?.addEventListener('click', exportPayrollToExcel);
 
-function parseYm(ym) {
-  if (!ym) return null;
-  const parts = String(ym).split('-');
-  if (parts.length < 2) return null;
-  const y = Number(parts[0]), m = Number(parts[1]);
-  if (isNaN(y) || isNaN(m)) return null;
-  return new Date(y, m - 1, 1);
-}
 const monthLabel = (ym) => {
   const d = parseYm(ym);
   return d ? d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'Uncategorised';
@@ -1590,7 +1599,7 @@ function renderPayrollTable() {
       submitted.append(submitter, document.createElement('br'), timestamp); row.appendChild(submitted);
       const actions = makePayrollCell('px-3 py-3 text-center space-x-2 whitespace-nowrap sticky right-0 backdrop-blur-md bg-base/90 border-l border-line shadow-[-10px_0_15px_-3px_rgba(0,0,0,0.1)]', '');
       const view = document.createElement('button'); view.type = 'button'; view.className = 'view-btn rounded-lg border border-brand/40 bg-brand/10 px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-brand transition-all hover:bg-brand/25 active:scale-95'; view.dataset.id = record.id; view.title = 'View Payslip'; view.textContent = 'View';
-      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'delete-btn inline-block rounded-lg border border-danger/40 bg-danger/10 px-2 py-1.5 align-middle text-[10px] font-bold uppercase tracking-wider text-danger transition-all hover:bg-danger/25 active:scale-95'; remove.dataset.id = record.id; remove.dataset.name = record.workerName; remove.dataset.period = monthShort(record.recordMonth); remove.title = 'Delete submission'; remove.textContent = 'Delete';
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'delete-btn inline-block rounded-lg border border-danger/40 bg-danger/10 px-2 py-1.5 align-middle text-[10px] font-bold uppercase tracking-wider text-danger transition-all hover:bg-danger/25 active:scale-95'; remove.dataset.id = record.id; remove.dataset.name = record.workerName; remove.dataset.period = record.recordMonth; remove.title = 'Delete submission'; remove.textContent = 'Delete';
       view.setAttribute('aria-label', `View payslip for ${values.workerName || 'worker'}`);
       remove.setAttribute('aria-label', `Delete submission for ${values.workerName || 'worker'}`);
       actions.append(view);
@@ -1657,7 +1666,9 @@ function openPayslip(record) {
   window.location.href = 'worker-detail.html';
 }
 
-async function deletePayrollRecord(recordId, workerName, periodFormatted) {
+async function deletePayrollRecord(recordId, workerName, month) {
+  if (!validMonth(month)) return toast('Cannot delete a record with an invalid payroll month.', 'error');
+  const periodFormatted = monthShort(month);
   if (!confirm(`Permanently delete the submission for "${workerName}" (${periodFormatted})?`)) return;
   try {
     await runTransaction(db, async (transaction) => {
@@ -1671,6 +1682,15 @@ async function deletePayrollRecord(recordId, workerName, periodFormatted) {
       if (!recordSnap.exists()) return;
       const rec = recordSnap.data();
       if (payrollLocked(rec)) throw new Error('Linked history is read only.');
+
+      if (rec.workerName !== workerName || rec.recordMonth !== month) {
+        throw new PeriodError('Record changed. Refresh payroll before deleting.');
+      }
+      const input = inputSnap.data();
+      if (input && (input.workerName !== workerName || input.recordMonth !== month ||
+          input.status !== 'finalized' || input.finalizedRecordId !== recordId)) {
+        throw new PeriodError('Payroll input does not match this record. Review it before deleting.');
+      }
 
       if (rec.potonganKasbon > 0) {
         const currentLama = requireLoanBalance(wageSnap.exists() ? wageSnap.data() : undefined);
@@ -1687,7 +1707,7 @@ async function deletePayrollRecord(recordId, workerName, periodFormatted) {
     if (historyResult) selectMonth(activeMonth);
     toast(`Record for ${workerName} deleted.`, 'success');
   } catch (err) {
-    if (err instanceof LoanReconciliationError) return toast(err.message, 'error', 6000);
+    if (err instanceof PeriodError || err instanceof LoanReconciliationError) return toast(err.message, 'error', 6000);
     console.error('deletePayrollRecord error:', err);
     toast(err?.code === 'permission-denied' ? 'Permission denied. Could not delete record.' : 'Failed to delete the record.', 'error');
   }

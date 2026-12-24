@@ -1,3 +1,4 @@
+import { validMonth } from './payroll-month.js';
 import { calculateTotalWage, getRecordWorkerConfig, isLombokWorker } from './payroll-utils.js';
 
 export const PAGE_SIZE = 25;
@@ -62,7 +63,7 @@ export function monthlyPayroll(db, sdk, publish, size = PAGE_SIZE) {
   }
   return {
     select(month) {
-      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('Select a valid payroll month.');
+      if (!validMonth(month)) throw new Error('Select a valid payroll month.');
       if (active === month) return;
       stop();
       active = month;

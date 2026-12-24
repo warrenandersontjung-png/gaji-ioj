@@ -220,7 +220,8 @@
   <div id="toastHost" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module">
-    import { collection, doc, getDocs, getDoc, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { validMonth, parseYm, PeriodError } from './payroll-month.js';
+    import { collection, doc, getDocs, getDocsFromServer, query, where, getDocFromServer, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
     import { auditWriter, changedFields } from './audit-log.js';
     import { db, requireRole } from "./firebase-init.js";
     import {
@@ -298,6 +299,11 @@
     const returnBtn  = $('returnBtn'), editBtn = $('editRecordBtn');
 
     if (returnBtn) returnBtn.href = 'payroll.html#table';
+    function samePeriod(record) {
+      return record.workerName === data.workerName && record.workerType === data.workerType &&
+        record.recordMonth === data.recordMonth;
+    }
+
     function refreshEditAccess() {
       const locked = data && payrollLocked(data);
       editBtn.classList.toggle('hidden', !data || role !== 'owner' || locked);
@@ -305,15 +311,6 @@
       return data && !locked;
     }
     refreshEditAccess();
-
-    function parseYm(ym) {
-      if (!ym) return null;
-      const parts = String(ym).split('-');
-      if (parts.length < 2) return null;
-      const y = Number(parts[0]), m = Number(parts[1]);
-      if (isNaN(y) || isNaN(m)) return null;
-      return new Date(y, m - 1, 1);
-    }
 
 
 
@@ -508,6 +505,7 @@
     
     if (!isBulkExport && downloadBtn) downloadBtn.addEventListener('click', async () => {
       if (!data) { toast('No payslip data to export.', 'error'); return; }
+      if (!validMonth(data.recordMonth)) return toast('Export blocked: invalid payroll month.', 'error');
       if (typeof window.html2canvas !== 'function') { toast('Image library failed to load. Check your connection.', 'error', 6000); return; }
       
       downloadBtn.disabled = true; 
@@ -550,9 +548,12 @@
       try {
         await loadRosterDocs();
         fillCategorySelects();
-        const recordSnap = data.id ? await getDoc(doc(db, 'payroll_records', data.id)) : null;
-        if (recordSnap?.exists()) { data = { ...data, ...recordSnap.data(), id: data.id }; sessionStorage.setItem('selectedWorker', JSON.stringify(data)); }
-        else return toast('Record unavailable. Reload payroll.', 'error');
+        const recordSnap = data.id ? await getDocFromServer(doc(db, 'payroll_records', data.id)) : null;
+        if (!recordSnap?.exists()) return toast('Record unavailable. Reload payroll.', 'error');
+        const current = recordSnap.data();
+        if (!samePeriod(current)) return toast('Record changed. Reopen it from payroll.', 'error');
+        data = { ...data, ...current, id: data.id };
+        sessionStorage.setItem('selectedWorker', JSON.stringify(data));
       } catch {
         return toast('Cannot verify this record. Check your connection and retry.', 'error');
       } finally { editBtn.disabled = false; }
@@ -628,7 +629,8 @@
     if (!isBulkExport && editForm) editForm.addEventListener('submit', async (e) => {
       e.preventDefault(); if (!data?.id) { toast('Missing record identifier — cannot save.', 'error'); return; }
       const newWorkerName = $('editWorkerName').value.trim(), newWorkerCategory = $('editWorkerCategory').value, newRecordMonth = $('editRecordMonth').value;
-      if (!newWorkerName || !newWorkerCategory || !newRecordMonth) { toast('Please fill in all identity fields.', 'error'); return; }
+      if (!validMonth(newRecordMonth) || !validMonth(data.recordMonth)) return toast('Select a valid payroll month.', 'error');
+      if (!newWorkerName || !newWorkerCategory) { toast('Please fill in all identity fields.', 'error'); return; }
       if (newWorkerName !== data.workerName || newWorkerCategory !== data.workerType) {
         toast('Manage employee identity from Worker Roster.', 'error'); return;
       }
@@ -669,6 +671,12 @@
         const newRecordId = `${newWorkerName}__${newRecordMonth}`;
         const identityChanged = oldName !== newWorkerName || oldMonth !== newRecordMonth;
         let finalRecordId = data.id;
+        if (identityChanged) {
+          // Include legacy records whose document IDs do not encode the month.
+          const existing = await getDocsFromServer(query(collection(db, 'payroll_records'),
+            where('workerName', '==', oldName), where('recordMonth', '==', newRecordMonth)));
+          if (!existing.empty) throw Object.assign(new Error(), { code: 'duplicate-record' });
+        }
 
         await runTransaction(db, async (transaction) => {
           const oldRecordRef = doc(db, 'payroll_records', data.id);
@@ -680,6 +688,9 @@
           }
 
           const oldRec = oldRecordSnap.data();
+          if (!samePeriod(oldRec)) {
+            throw new PeriodError('Record changed. Reload the payslip before editing.');
+          }
           const oldKasbonLama = Number(oldRec.kasbonLama) || 0;
           const oldPotongan = Number(oldRec.potonganKasbon) || 0;
           const oldSisa = Math.max(0, oldKasbonLama - oldPotongan);
@@ -690,6 +701,15 @@
           const oldWageSnap = await transaction.get(oldWageRef);
           let targetRef = oldRecordRef;
           if (identityChanged && newRecordId !== data.id) {
+            // Moving only the payslip would leave the original input pointing at a deleted record.
+            for (const id of new Set([oldRecordRef.id, oldName + '__' + oldMonth])) {
+              if ((await transaction.get(doc(db, 'payroll_inputs', id))).exists()) {
+                throw new PeriodError('Cannot move: the source month has a payroll input. Keep the original month.');
+              }
+            }
+            if ((await transaction.get(doc(db, 'payroll_inputs', newRecordId))).exists()) {
+              throw new PeriodError('Cannot move: the target month has a payroll input. Review it first.');
+            }
             targetRef = doc(db, 'payroll_records', newRecordId);
             const targetSnap = await transaction.get(targetRef);
             if (targetSnap.exists()) {
@@ -755,7 +775,7 @@
         toast(`Payslip updated${changes.length ? ` — ${changes.join(', ')}` : ''}.`, 'success', 5000); closeModal();
       } catch (err) {
         if (err?.code === 'duplicate-record') toast(`A record for "${newWorkerName}" already exists for ${newRecordMonth}.`, 'error', 5000);
-        else if (err instanceof LoanReconciliationError) toast(err.message, 'error', 6000);
+        else if (err instanceof PeriodError || err instanceof LoanReconciliationError) toast(err.message, 'error', 6000);
         else toast('Could not save changes to the database.', 'error');
       }
       finally { submitBtn.disabled = false; }
