@@ -13,7 +13,7 @@
     "phase3c:reconcile": "node scripts/phase3c-reconcile.js",
     "phase3c:dry-run": "node scripts/phase3c-dry-run.js",
     "build:css": "tailwindcss -c tailwind.config.cjs -i tailwind.input.css -o tailwind.css --minify",
-    "test:unit": "node --test tests/payroll-utils.test.js tests/phase2.test.js tests/payroll-pages.test.js tests/phase3c.test.js tests/phase3c-reconcile.test.js",
+    "test:unit": "node --test tests/payroll-utils.test.js tests/phase2.test.js tests/payroll-pages.test.js tests/phase3c.test.js tests/phase3c-reconcile.test.js tests/vercelignore.test.js",
     "check:css": "tailwindcss -c tailwind.config.cjs -i tailwind.input.css --minify | cmp - tailwind.css"
   },
   "devDependencies": {
