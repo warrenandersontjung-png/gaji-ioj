@@ -19,7 +19,7 @@ import {
   slugifyRuleId,
   normalizeRule,
   getEffectiveWorkerConfig,
-  getRecordWorkerConfig, recordSettings,
+  getRecordWorkerConfig, recordSettings, payrollLocked, requireLoanBalance, LoanReconciliationError,
   isLombokWorker,
   isKerajinanEligible,
   resolveLoan,
@@ -1593,7 +1593,14 @@ function renderPayrollTable() {
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'delete-btn inline-block rounded-lg border border-danger/40 bg-danger/10 px-2 py-1.5 align-middle text-[10px] font-bold uppercase tracking-wider text-danger transition-all hover:bg-danger/25 active:scale-95'; remove.dataset.id = record.id; remove.dataset.name = record.workerName; remove.dataset.period = monthShort(record.recordMonth); remove.title = 'Delete submission'; remove.textContent = 'Delete';
       view.setAttribute('aria-label', `View payslip for ${values.workerName || 'worker'}`);
       remove.setAttribute('aria-label', `Delete submission for ${values.workerName || 'worker'}`);
-      actions.append(view, remove); row.appendChild(actions);
+      actions.append(view);
+      if (payrollLocked(record)) {
+        const note = document.createElement('span');
+        note.className = 'text-xs text-fg-soft';
+        note.textContent = 'Linked history · read only';
+        actions.append(note);
+      } else actions.append(remove);
+      row.appendChild(actions);
 
       fragment.appendChild(row);
       if (expanded) fragment.appendChild(createPayrollDetailRow(record, values));
@@ -1663,23 +1670,24 @@ async function deletePayrollRecord(recordId, workerName, periodFormatted) {
 
       if (!recordSnap.exists()) return;
       const rec = recordSnap.data();
+      if (payrollLocked(rec)) throw new Error('Linked history is read only.');
+
+      if (rec.potonganKasbon > 0) {
+        const currentLama = requireLoanBalance(wageSnap.exists() ? wageSnap.data() : undefined);
+        transaction.update(wageRef, {
+          kasbonLama: currentLama + rec.potonganKasbon,
+          updatedAt: serverTimestamp()
+        });
+      }
 
       store.audit(transaction, 'payroll.delete', 'payroll_records', recordId);
       transaction.delete(recordRef);
       if (inputSnap.exists()) transaction.delete(inputRef);
-
-      if (rec.potonganKasbon > 0) {
-        const wageCfg = wageSnap.exists() ? wageSnap.data() : {};
-        const currentLama = wageCfg.kasbonLama || 0;
-        transaction.set(wageRef, {
-          kasbonLama: currentLama + rec.potonganKasbon,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-      }
     });
     if (historyResult) selectMonth(activeMonth);
     toast(`Record for ${workerName} deleted.`, 'success');
   } catch (err) {
+    if (err instanceof LoanReconciliationError) return toast(err.message, 'error', 6000);
     console.error('deletePayrollRecord error:', err);
     toast(err?.code === 'permission-denied' ? 'Permission denied. Could not delete record.' : 'Failed to delete the record.', 'error');
   }

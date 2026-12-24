@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateRuleBreakdown, getEffectiveWorkerConfig, resolveLoan } from '../payroll-utils.js';
+import { payrollLocked, calculateRuleBreakdown, getEffectiveWorkerConfig, resolveLoan } from '../payroll-utils.js';
 import { requireWages, wageKeys, editValues, mergeDraft, payrollStore, trustedPayroll, validateName, validateRules } from '../payroll-transactions.js';
+
+test('protected history hides destructive actions even for partial metadata', () => {
+  assert.equal(payrollLocked({}), false);
+  for (const row of [{ employeeId: 'synthetic' }, { snapshotStatus: 'complete' }, { snapshotStatus: null },
+    { employeeId: null }, { employeeId: 'synthetic', snapshotStatus: 'complete' }]) {
+    assert.ok(payrollLocked(row));
+  }
+});
 
 test('characterize mixed earnings, rounding, snapshot fallback and loan caps', () => {
   const appliedRules = [

@@ -193,3 +193,15 @@ export function calculateRuleBreakdown(record = {}, settings = {}, workerConfig 
 export function calculateTotalWage(record = {}, settings = {}, workerConfig = null) {
   return calculateRuleBreakdown(record, settings, workerConfig).netPay;
 }
+export function payrollLocked(record) {
+  return Object.hasOwn(record, 'employeeId') || Object.hasOwn(record, 'snapshotStatus');
+}
+
+export class LoanReconciliationError extends Error {}
+
+export function requireLoanBalance(wage) {
+  if (!Number.isSafeInteger(wage?.kasbonLama) || wage.kasbonLama < 0) {
+    throw new LoanReconciliationError('Loan balance missing or invalid. Reconcile the balance in Worker Roster before retrying.');
+  }
+  return wage.kasbonLama;
+}
