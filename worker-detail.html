@@ -82,6 +82,7 @@
           Return to Dashboard
         </a>
         <div class="flex flex-wrap items-center gap-2.5">
+          <span id="recordLock" class="hidden text-xs text-fg-soft">Linked history · read only</span>
           <button type="button" id="editRecordBtn" class="btn btn-warn hidden !px-3.5 !py-2 !text-[11px] shadow-sm"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 012.828 0L19.5 5.5a2 2 0 010 2.828l-8.5 8.5H8v-2.5l8.586-8.586z"/></svg> Edit</button>
           <button type="button" id="downloadPdfBtn" class="btn btn-success !px-4 !py-2 !text-[11px] shadow-sm"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg> <span id="downloadBtnText">Download Image</span></button>
           <button type="button" id="themeToggleBtn" aria-label="Toggle colour theme" class="btn btn-ghost !p-2.5">
@@ -181,13 +182,13 @@
       </div>
       <form id="editForm" class="space-y-4" novalidate>
         <div class="space-y-3 rounded-2xl border border-warn/30 bg-warn/5 p-4 backdrop-blur-sm">
-          <div class="flex items-center justify-between"><span class="block text-[10px] font-bold uppercase tracking-wider text-warn">Record Identity</span><span class="text-[9px] text-dim">Roster is updated globally</span></div>
+          <div class="flex items-center justify-between"><span class="block text-[10px] font-bold uppercase tracking-wider text-warn">Record Identity</span><span class="text-[9px] text-dim">Name and category are read only</span></div>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div><label for="editWorkerName" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Worker Name</label><input type="text" id="editWorkerName" readonly class="field" /></div>
             <div><label for="editWorkerCategory" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Category</label><select id="editWorkerCategory" disabled class="field"></select></div>
           </div>
           <div><label for="editRecordMonth" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Payroll Month Period</label><input type="month" id="editRecordMonth" required class="field font-mono" /></div>
-          <p class="text-[10px] leading-relaxed text-dim">Renaming updates the worker roster. Future payslips and submissions for this worker will use the new name. Existing historical payslips are not modified.</p>
+          <p class="text-[10px] leading-relaxed text-dim">Manage employee details in Worker Roster. Name and category cannot be changed on a payslip.</p>
         </div>
         <div class="grid grid-cols-2 gap-4">
           <div><label for="editGajiPokok" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Gaji Pokok</label><input type="text" id="editGajiPokok" inputmode="numeric" class="field money-input font-mono" /></div>
@@ -224,7 +225,7 @@
     import { db, requireRole } from "./firebase-init.js";
     import {
       BONUS_KERAJINAN,
-      getRecordWorkerConfig,
+      payrollLocked, requireLoanBalance, LoanReconciliationError, getRecordWorkerConfig,
       getEffectiveWorkerConfig,
       resolveLoan,
       isLombokWorker as isLombok,
@@ -297,7 +298,13 @@
     const returnBtn  = $('returnBtn'), editBtn = $('editRecordBtn');
 
     if (returnBtn) returnBtn.href = 'payroll.html#table';
-    if (role === 'owner' && !data?.snapshotStatus && editBtn) editBtn.classList.remove('hidden');
+    function refreshEditAccess() {
+      const locked = data && payrollLocked(data);
+      editBtn.classList.toggle('hidden', !data || role !== 'owner' || locked);
+      $('recordLock').classList.toggle('hidden', !locked);
+      return data && !locked;
+    }
+    refreshEditAccess();
 
     function parseYm(ym) {
       if (!ym) return null;
@@ -545,7 +552,11 @@
         fillCategorySelects();
         const recordSnap = data.id ? await getDoc(doc(db, 'payroll_records', data.id)) : null;
         if (recordSnap?.exists()) { data = { ...data, ...recordSnap.data(), id: data.id }; sessionStorage.setItem('selectedWorker', JSON.stringify(data)); }
-      } catch (_err) { /* ignore */ } finally { editBtn.disabled = false; }
+        else return toast('Record unavailable. Reload payroll.', 'error');
+      } catch {
+        return toast('Cannot verify this record. Check your connection and retry.', 'error');
+      } finally { editBtn.disabled = false; }
+      if (!refreshEditAccess()) return;
       populateEditForm(data); openModal();
     });
 
@@ -706,8 +717,20 @@
           };
 
           const moving = targetRef.id !== oldRecordRef.id;
-          if (oldRec.snapshotStatus || (moving && oldRec.employeeId)) throw new Error('Linked payroll history is locked.');
+          if (payrollLocked(oldRec)) throw new Error('Linked payroll history is locked.');
           if (!moving && !changedFields(oldRec, updatedFields).length) return;
+          if (sisaDiff !== 0) {
+            const currentLama = requireLoanBalance(oldWageSnap.exists() ? oldWageSnap.data() : undefined);
+            const adjusted = currentLama + sisaDiff;
+            if (adjusted < 0) {
+              throw new LoanReconciliationError('This edit would make the loan balance negative. Reconcile the balance before retrying.');
+            }
+            transaction.update(oldWageRef, {
+              workerName: newWorkerName,
+              kasbonLama: adjusted,
+              updatedAt: serverTimestamp()
+            });
+          }
           audit(transaction, moving ? 'payroll.move' : 'payroll.edit', 'payroll_records', targetRef.id, oldRec, updatedFields);
           if (moving) {
             audit(transaction, 'payroll.delete', 'payroll_records', oldRecordRef.id);
@@ -721,19 +744,6 @@
           } else {
             transaction.update(oldRecordRef, updatedFields);
           }
-
-          if (sisaDiff !== 0) {
-            const currentLama = oldWageSnap.exists() ? (oldWageSnap.data().kasbonLama || 0) : 0;
-            transaction.set(
-              oldWageRef,
-              {
-                workerName: newWorkerName,
-                kasbonLama: Math.max(0, currentLama + sisaDiff),
-                updatedAt: serverTimestamp()
-              },
-              { merge: true }
-            );
-          }
         });
 
         data = { ...data, id: finalRecordId, workerName: newWorkerName, workerType: newWorkerCategory, recordMonth: newRecordMonth, defaultGajiPokok: newGajiPokok, uangMakan: newUangMakan, insentif: newInsentif, kasbonLama: newKasbonLama, potonganKasbon: newPotongan, kasbonKantor: newKasbonKantor, hasKerajinanBonus: newKerajinan, isLombok: lombokTarget, metrics: newMetrics, appliedRules, ruleFlags, sisaKasbon: Math.max(0, newKasbonLama - newPotongan) };
@@ -745,6 +755,7 @@
         toast(`Payslip updated${changes.length ? ` — ${changes.join(', ')}` : ''}.`, 'success', 5000); closeModal();
       } catch (err) {
         if (err?.code === 'duplicate-record') toast(`A record for "${newWorkerName}" already exists for ${newRecordMonth}.`, 'error', 5000);
+        else if (err instanceof LoanReconciliationError) toast(err.message, 'error', 6000);
         else toast('Could not save changes to the database.', 'error');
       }
       finally { submitBtn.disabled = false; }
