@@ -20,7 +20,7 @@ export async function measureTeam(stage, load, timing = globalThis.performance) 
 }
 
 // Show a read-only preview while the independent roster query is outstanding.
-// Wait for both before showing the same controls as the original settled view.
+// Only expose mutation controls when both server reads succeeded.
 export async function loadTeam(categories, roles, render) {
   let waiting = true;
   const roster = measureTeam('categories', categories).finally(() => { waiting = false; });
@@ -28,7 +28,7 @@ export async function loadTeam(categories, roles, render) {
     if (waiting) render(true);
   });
   const results = await Promise.allSettled([roster, accounts]);
-  if (results[1].status === 'fulfilled') render(false);
+  if (results[1].status === 'fulfilled') render(results[0].status !== 'fulfilled');
   return results;
 }
 

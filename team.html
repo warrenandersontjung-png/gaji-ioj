@@ -9,6 +9,7 @@
 
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="modulepreload" href="./firebase-init.js" />
+  <link rel="modulepreload" href="./team-access.js" />
   <link rel="modulepreload" href="./sidebar.js" />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js" />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js" />
@@ -68,7 +69,7 @@
           <legend class="px-2 text-[11px] font-bold uppercase tracking-wider text-fg-soft">Allowed categories</legend>
           <div id="newCategoryList" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"></div>
         </fieldset>
-        <button type="submit" class="btn btn-brand w-full !py-3.5 text-xs shadow-xl">Create admin account</button>
+        <button type="submit" disabled class="btn btn-brand w-full !py-3.5 text-xs shadow-xl">Create admin account</button>
       </form>
     </section>
 
@@ -124,7 +125,8 @@
     const createButton = $('createUserForm').querySelector('button[type="submit"]');
     createButton.disabled = true;
     let categoriesReady = false;
-    let categories = readCachedCategories();
+    let categories = [];
+    let signingOut = false;
     let cachedRoles = [];
 
     async function loadCategories() {
@@ -136,13 +138,13 @@
         if (cat) cats.push(cat);
       });
       categories = [...new Set(cats)].sort((a, b) => a.localeCompare(b));
+      if (signingOut) return;
       writeCachedCategories(categories);
-      categoriesReady = true;
       const list = $('newCategoryList');
       const { active, obsolete } = splitCategories(selectedCategories(list), categories);
       makeCategoryChecklist(list, active);
       if (obsolete.length) message('Removed deleted selections: ' + obsolete.join(', '), true);
-      createButton.disabled = false;
+      categoriesReady = true;
     }
 
     const makeCategoryChecklist = (container, selected = []) => {
@@ -207,15 +209,55 @@
     const { user, role, displayName } = await measureTeam('authorization', () => requireRole(['owner']));
     $('activeUserBadge').textContent = `${displayName || user.email || 'Owner'} · ${role}`;
     document.body.classList.remove('hidden');
-    $('exitSessionBtn').addEventListener('click', () => { logout(); });
+    const previewKey = 'teamRoles:' + user.uid;
+    $('exitSessionBtn').addEventListener('click', () => {
+      signingOut = true;
+      // logout clears sessionStorage. Ignore late reads while sign-out is pending.
+      logout();
+    });
     initializeSidebar({ role, displayName: displayName || user.email || 'Owner', currentSection: 'team' });
 
+    categories = readCachedCategories();
     if (categories.length > 0) {
       makeCategoryChecklist($('newCategoryList'));
     } else {
       setLoadingText($('newCategoryList'), 'Loading categories…');
     }
-    setLoadingText($('rolesList'), 'Loading team access…');
+    let previewRoles;
+    try {
+      previewRoles = JSON.parse(sessionStorage.getItem(previewKey));
+    } catch (_) { /* Storage is optional. */ }
+    if (Array.isArray(previewRoles) && previewRoles.length &&
+        previewRoles.every(entry => typeof entry?.id === 'string' && entry.data)) {
+      renderRoles(previewRoles, true);
+    } else {
+      setLoadingText($('rolesList'), 'Loading team access…');
+      for (let i = 0; i < 3; i++) {
+        const row = document.createElement('div');
+        row.className = 'py-5';
+        row.setAttribute('aria-hidden', 'true');
+        const bar = document.createElement('div');
+        bar.className = 'h-2 w-full rounded-full bg-inset/60';
+        row.appendChild(bar);
+        $('rolesList').appendChild(row);
+      }
+    }
+
+    function savePreview() {
+      if (signingOut) return;
+      const preview = cachedRoles.map(({ id, data }) => ({
+        id, data: {
+          displayName: roleLabel(data.displayName),
+          email: roleLabel(data.email),
+          role: roleLabel(data.role),
+          allowedCategories: Array.isArray(data.allowedCategories)
+            ? data.allowedCategories.filter(value => typeof value === 'string') : []
+        }
+      }));
+      try {
+        sessionStorage.setItem(previewKey, JSON.stringify(preview));
+      } catch (_) { /* Storage is optional. */ }
+    }
 
     function renderRoles(roles = cachedRoles, preview = false) {
       const list = $('rolesList');
@@ -271,7 +313,7 @@
         row.append(display, roleText, categoryText, actions);
 
         if (preview && !isSelf && isAdmin) {
-          actions.textContent = 'Checking categories…';
+          actions.textContent = 'Read-only preview';
         } else if (!isSelf && isAdmin) {
           const editButton = document.createElement('button');
           editButton.type = 'button';
@@ -301,6 +343,7 @@
             try {
               await saveRole(id, data, null);
               cachedRoles = cachedRoles.filter((entry) => entry.id !== id);
+              savePreview();
               renderRoles(cachedRoles);
               message('Role access removed. The Firebase login account still exists and can be deleted in the console.');
             } catch (error) {
@@ -317,6 +360,7 @@
     async function loadRoles(render = true) {
       const snapshot = await getDocsFromServer(collection(db, 'roles'));
       cachedRoles = snapshot.docs.map((roleDoc) => ({ id: roleDoc.id, data: roleDoc.data() }));
+      savePreview();
       if (render) renderRoles(cachedRoles);
     }
 
@@ -380,6 +424,7 @@
               ? { ...entry, data: { ...entry.data, displayName, allowedCategories: nextCategories } }
               : entry
           ));
+          savePreview();
           renderRoles(cachedRoles);
           message('Admin details updated.');
         } catch (error) {
@@ -393,7 +438,7 @@
 
     $('createUserForm').addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (!categoriesReady) return;
+      if (!categoriesReady || createButton.disabled) return;
       const form = event.currentTarget;
       const submitButton = form.querySelector('button[type="submit"]');
       submitButton.disabled = true;
@@ -461,6 +506,7 @@
     const [categoriesResult, rolesResult] = await loadTeam(
       loadCategories, () => loadRoles(false), preview => renderRoles(cachedRoles, preview)
     );
+    createButton.disabled = signingOut || !categoriesReady || rolesResult.status !== 'fulfilled';
     if (categoriesResult.status === 'rejected') {
       message('Cannot verify categories. Reload Team before assigning access. ' + errorMessage(categoriesResult.reason), true);
       setLoadingText($('newCategoryList'), 'Category verification failed.');

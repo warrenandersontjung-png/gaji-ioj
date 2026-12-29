@@ -464,3 +464,82 @@ test('screen and PDF earnings show negative incentives, hide zero and match calc
   }
   expect(errors).toEqual([]);
 });
+
+test('Team scopes previews to the verified owner and fails closed until both reads succeed', async t => {
+  const { seed, login, url } = await localApp(t);
+  const id = randomUUID();
+  await seed(db => setDoc(doc(db, 'roles', id), {
+    role: 'admin', displayName: 'Synthetic preview', allowedCategories: ['Synthetic'], extra: 'omit'
+  }));
+  const page = await login('owner', 1440);
+  const team = url + '/team.html';
+  const list = page.locator('#rolesList');
+  const create = page.locator('#createUserForm button[type=submit]');
+  const locked = async () => {
+    await expect(create).toBeDisabled();
+    await expect(list.locator('button')).toHaveCount(0);
+  };
+  await page.goto(team);
+  await expect(create).toBeEnabled();
+  const key = await page.evaluate(() => Object.keys(sessionStorage).find(k => k.startsWith('teamRoles:')));
+  const preview = await page.evaluate(k => JSON.parse(sessionStorage.getItem(k)), key);
+  expect(preview.find(row => row.id === id).data).toEqual({
+    displayName: 'Synthetic preview', role: 'admin', email: '', allowedCategories: ['Synthetic']
+  });
+  await seed(db => setDoc(doc(db, 'roles', id), {
+    role: 'admin', displayName: 'Synthetic fresh', allowedCategories: ['Synthetic']
+  }));
+
+  // Hold each real emulator stage independently, without changing application code.
+  await page.route(url + '/team-access.js', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('  let start;', `
+      const gate = Promise.withResolvers();
+      (window.gates ??= {})[stage] = gate;
+      await gate.promise;
+      let start;`);
+    await route.fulfill({response, body});
+  });
+  const release = stage => page.evaluate(name => window.gates[name].resolve(), stage);
+  const open = async () => {
+    await page.goto(team, {waitUntil: 'commit'});
+    await page.waitForFunction(() => window.gates?.authorization);
+    await expect(list).toBeEmpty();
+    await expect(page.locator('#newCategoryList')).toBeEmpty();
+    await release('authorization');
+    await page.waitForFunction(() => window.gates.roles && window.gates.categories);
+    await expect(list).toBeVisible();
+    await locked();
+  };
+  await open();
+  await expect(list).toContainText('Synthetic preview');
+  await release('roles');
+  await expect(list).toContainText('Synthetic fresh');
+  await locked();
+  await release('categories');
+  await expect(create).toBeEnabled();
+  await expect(list.getByText('Edit', {exact:true})).toBeEnabled();
+
+  await page.evaluate(k => {
+    sessionStorage.setItem('teamRoles:other', sessionStorage.getItem(k));
+    sessionStorage.removeItem(k);
+  }, key);
+  await open();
+  await expect(list).toContainText('Loading team access');
+  await expect(list).not.toContainText('Synthetic fresh');
+  await release('roles');
+  await page.evaluate(() => window.gates.categories.reject(new Error('offline')));
+  await expect(page.locator('#teamMessage')).toContainText('Cannot verify categories');
+  await expect(list).toContainText('Synthetic fresh');
+  await locked();
+
+  await open();
+  await release('categories');
+  await page.evaluate(() => window.gates.roles.reject(new Error('offline')));
+  await expect(list).toContainText('Could not load team roles');
+  await locked();
+  await page.click('#exitSessionBtn');
+  await page.waitForURL(url + '/index.html');
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter(k =>
+    k.startsWith('teamRoles:') || k === 'payrollCategoriesCache'))).toEqual([]);
+});
