@@ -423,8 +423,11 @@ test('month errors keep malformed history visible but prevent mislabeled exports
   await expect(page.locator('#toastHost')).toContainText('Cannot delete');
   await row.locator('.view-btn').click();
   await expect(page.locator('#periodDisplay')).toHaveText('N/A');
-  await page.click('#downloadPdfBtn');
-  await expect(page.locator('#toastHost')).toContainText('Export blocked');
+  for (const button of ['#downloadPdfBtn', '#sharePayslipBtn']) {
+    await page.click(button);
+    await expect(page.locator('#toastHost')).toContainText('Export blocked');
+    await page.evaluate(() => document.querySelector('#toastHost').replaceChildren());
+  }
 });
 
 test('month changes after opening the edit modal prevent a stale save', async t => {
@@ -564,4 +567,64 @@ test('Team scopes previews to the verified owner and fails closed until both rea
   await page.waitForURL(url + '/index.html');
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter(k =>
     k.startsWith('teamRoles:') || k === 'payrollCategoriesCache'))).toEqual([]);
+});
+
+test('individual payslip shares the download JPEG, handles cancellation and stays hidden in bulk mode', async t => {
+  const { page, row, payroll } = await loanCase(t);
+  await row.locator('.view-btn').click();
+  const share = page.getByRole('button', {name: 'Share payslip'});
+  const download = page.locator('#downloadPdfBtn');
+  await expect(share).toBeVisible();
+  await page.evaluate(() => {
+    window.html2canvas = async () => document.createElement('canvas');
+    window.calls = [];
+    Object.defineProperties(navigator, {
+      canShare: { configurable: true, value: ({ files }) => files.length === 1 && files[0] instanceof File },
+      share: { value: async ({ files, title, text }) => {
+        const [file] = files;
+        window.calls.push({ count: files.length, file: file instanceof File, name: file.name,
+          type: file.type, populated: file.size > 0, title, text: text ?? null });
+        window.sheet = Promise.withResolvers();
+        await window.sheet.promise;
+      } }
+    });
+  });
+  const downloads = [];
+  page.on('download', item => downloads.push(item.suggestedFilename()));
+  const normal = page.waitForEvent('download');
+  await download.click();
+  const filename = (await normal).suggestedFilename();
+  expect(filename).toBe('Slip_Gaji_' + [payroll.workerName, payroll.recordMonth].join('_').replace(/-/g, '_') + '.jpg');
+  await page.evaluate(() => document.querySelector('#toastHost').replaceChildren());
+
+  await share.click();
+  await page.waitForFunction(() => window.calls.length === 1);
+  await expect(share).toBeDisabled();
+  await expect(download).toBeDisabled();
+  expect(await page.evaluate(() => window.calls)).toEqual([{
+    count: 1, file: true, name: filename, type: 'image/jpeg', populated: true, title: 'Payslip', text: null
+  }]);
+  await page.evaluate(() => window.sheet.resolve());
+  await expect(share).toBeEnabled();
+  await share.click();
+  await page.waitForFunction(() => window.calls.length === 2);
+  await page.evaluate(() => window.sheet.reject(new DOMException('Cancelled', 'AbortError')));
+  await expect(share).toBeEnabled();
+  await expect(page.locator('#toastHost')).toBeEmpty();
+  expect(downloads).toEqual([filename]);
+
+  for (const unavailable of [false, true]) {
+    await page.evaluate(missing => {
+      document.querySelector('#toastHost').replaceChildren();
+      Object.defineProperty(navigator, 'canShare', { value: missing ? undefined : () => false });
+    }, unavailable);
+    const fallback = page.waitForEvent('download');
+    await share.click();
+    expect((await fallback).suggestedFilename()).toBe(filename);
+    await expect(page.locator('#toastHost')).toHaveText("Direct sharing isn't supported in this browser — downloaded the payslip instead.");
+  }
+  expect(await page.evaluate(() => window.calls.length)).toBe(2);
+  await page.goto(page.url() + '?bulkExport=1');
+  await page.waitForFunction(() => typeof window.exportPayslipImage === 'function');
+  await expect(page.locator('#sharePayslipBtn')).toBeHidden();
 });
