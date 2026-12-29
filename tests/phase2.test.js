@@ -40,7 +40,9 @@ test('Team renders a read-only preview before slow categories and never grants a
   assert.deepEqual(views, [true, false]);
   const missing = await loadTeam(async () => {}, async () => { throw new Error('offline'); }, assert.fail);
   assert.equal(missing[1].status, 'rejected');
-  const unavailable = await loadTeam(async () => { throw new Error('offline'); }, async () => {}, () => {});
+  const failedViews = [];
+  const unavailable = await loadTeam(async () => { throw new Error('offline'); }, async () => {}, pending => failedViews.push(pending));
+  assert.equal(failedViews.at(-1), true);
   assert.equal(unavailable[0].status, 'rejected');
 });
 
