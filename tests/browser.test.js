@@ -278,6 +278,26 @@ async function loanCase(t, overrides = {}) {
   return { seed, id, page, row, remove, setWage, read, rejectBadBalances, payroll };
 }
 
+for (const action of ['click', 'Enter']) {
+  test('payroll row opens the selected payslip via ' + action, async t => {
+    const { page, row, payroll } = await loanCase(t);
+    await expect(row).not.toHaveAttribute('aria-expanded');
+    await page.evaluate(() => {
+      window.addEventListener('pagehide', () => {
+        sessionStorage.setItem('inlineDetails', String(document.querySelectorAll('.payroll-detail-row, [data-detail-for]').length));
+      });
+    });
+    if (action === 'click') await row.locator('td').first().click();
+    else {
+      await row.focus();
+      await page.keyboard.press('Enter');
+    }
+    await expect(page).toHaveURL(/worker-detail[.]html$/);
+    await expect(page.locator('#workerNameDisplay')).toHaveText(payroll.workerName);
+    expect(await page.evaluate(() => sessionStorage.getItem('inlineDetails'))).toBe('0');
+  });
+}
+
 test('delete preserves record, input and audit on bad balances and restores exactly from zero', async t => {
   const { remove, rejectBadBalances, row, setWage, read, payroll } = await loanCase(t);
   await rejectBadBalances(remove);
@@ -292,9 +312,11 @@ test('delete preserves record, input and audit on bad balances and restores exac
 });
 
 test('delete without a deduction needs no wage document and creates none', async t => {
-  const { remove, row, read } = await loanCase(t, { potonganKasbon: 0 });
+  const { page, remove, row, read } = await loanCase(t, { potonganKasbon: 0 });
+  const tableURL = page.url();
   await remove();
   await expect(row).toHaveCount(0);
+  await expect(page).toHaveURL(tableURL);
   expect(await read()).toEqual({ record: undefined, input: undefined, wage: undefined, audits: 1 });
 });
 
