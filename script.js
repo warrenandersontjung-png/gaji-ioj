@@ -1335,7 +1335,6 @@ function readPayrollTableSort() {
 }
 let payrollSort = readPayrollTableSort();
 
-const expandedPayrollRows = new Set();
 
 function getPayrollTableValues(record) {
   const settings = recordSettings(record, state.wages[record.workerName]);
@@ -1406,70 +1405,6 @@ function comparePayrollTableEntries(left, right) {
     : payrollNameCollator.compare(String(leftValue || ''), String(rightValue || ''));
   if (comparison === 0) return left.index - right.index;
   return payrollSort.direction === 'ascending' ? comparison : -comparison;
-}
-
-function createPayrollDetailRow(record, values) {
-  const detail = document.createElement('tr');
-  detail.id = `payroll-detail-${encodeURIComponent(record.id)}`;
-  detail.dataset.detailFor = record.id;
-  detail.className = 'payroll-detail-row border-b border-line/40 bg-inset/60';
-  const cell = document.createElement('td');
-  cell.colSpan = 13;
-  cell.className = 'px-4 py-4 sm:px-6';
-  const heading = document.createElement('h3');
-  heading.className = 'mb-3 text-[10px] font-bold uppercase tracking-wider text-muted';
-  heading.textContent = `Pay breakdown · ${values.workerName || 'Worker'}`;
-  const list = document.createElement('dl');
-  list.className = 'grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8';
-  const extraItems = [];
-  const b = values.breakdown;
-  if (b) {
-    b.ruleItems.forEach((item) => extraItems.push([item.label, item.amount]));
-    b.combinedGroups.forEach((grp) => extraItems.push([grp.label, grp.amount]));
-  }
-  const amounts = [
-    ['Base pay', values.baseSalary || 0],
-    ['Meal', values.meal || 0],
-    ['Kerajinan bonus', values.kerajinanEligible ? BONUS_KERAJINAN : 0],
-    ['Incentive', values.insentif || 0],
-    ...extraItems,
-    ['Loan deduction', values.potonganKasbon],
-    ['Kasbon kantor', values.kasbonKantor],
-    ['Remaining loan', values.sisaKasbon],
-    ['Net pay', values.totalWage]
-  ];
-  for (const [label, amount] of amounts) {
-    const item = document.createElement('div');
-    item.className = 'min-w-0';
-    const term = document.createElement('dt');
-    term.className = 'text-[9px] font-semibold uppercase tracking-wide text-muted';
-    term.textContent = label;
-    const value = document.createElement('dd');
-    value.className = 'mt-1 break-words font-mono text-xs font-semibold text-fg';
-    value.textContent = rupiah(amount);
-    item.append(term, value);
-    list.appendChild(item);
-  }
-  cell.append(heading, list);
-  detail.appendChild(cell);
-  return detail;
-}
-
-function togglePayrollRow(row) {
-  const recordId = row.dataset.recordId;
-  const record = state.records.find((item) => item.id === recordId);
-  if (!record) return;
-  const expanded = !expandedPayrollRows.has(recordId);
-  row.setAttribute('aria-expanded', String(expanded));
-  if (expanded) {
-    expandedPayrollRows.add(recordId);
-    row.setAttribute('aria-controls', `payroll-detail-${encodeURIComponent(recordId)}`);
-    row.after(createPayrollDetailRow(record, getPayrollTableValues(record)));
-  } else {
-    expandedPayrollRows.delete(recordId);
-    row.removeAttribute('aria-controls');
-    if (row.nextElementSibling?.dataset.detailFor === recordId) row.nextElementSibling.remove();
-  }
 }
 
 // The workbook and paginated table use exactly the same order and groups.
@@ -1559,13 +1494,10 @@ function renderPayrollTable() {
         }
       }
       const row = document.createElement('tr');
-      row.dataset.recordId = record.id;
-      row.className = `payroll-record-row group border-b border-line/40 transition-colors hover:bg-panel/40${values.isLombok ? ' bg-warn/[0.03]' : ''}`;
+      row.dataset.id = record.id;
+      row.className = `payroll-record-row cursor-pointer group border-b border-line/40 transition-colors hover:bg-panel/40${values.isLombok ? ' bg-warn/[0.03]' : ''}`;
       row.tabIndex = 0;
-      const expanded = expandedPayrollRows.has(record.id);
-      row.setAttribute('aria-expanded', String(expanded));
-      row.setAttribute('aria-label', `${values.workerName || 'Worker'}, ${values.workerType || 'Uncategorized'}, ${monthShort(values.recordMonth)}. Press Enter or Space to toggle pay breakdown.`);
-      if (expanded) row.setAttribute('aria-controls', `payroll-detail-${encodeURIComponent(record.id)}`);
+      row.setAttribute('aria-label', `${values.workerName || 'Worker'}, ${values.workerType || 'Uncategorized'}, ${monthShort(values.recordMonth)}. Press Enter or Space to open the payslip.`);
 
       const employee = makePayrollCell('px-3 py-3 font-medium text-fg transition-colors group-hover:text-brand', values.workerName);
       if (values.isLombok) {
@@ -1611,7 +1543,6 @@ function renderPayrollTable() {
       row.appendChild(actions);
 
       fragment.appendChild(row);
-      if (expanded) fragment.appendChild(createPayrollDetailRow(record, values));
     });
     body.replaceChildren(fragment);
     $('grandTotalWageDisplay').textContent = rupiah(grandTotal);
@@ -1634,25 +1565,22 @@ if (state.isOwner) {
     const deleteBtn = target.closest('.delete-btn');
     if (deleteBtn) { e.stopPropagation(); deletePayrollRecord(deleteBtn.dataset.id, deleteBtn.dataset.name, deleteBtn.dataset.period); return; }
 
-    const viewBtn = target.closest('.view-btn');
-    if (viewBtn) {
-      e.stopPropagation();
-      const record = state.records.find((r) => r.id === viewBtn.dataset.id);
-      if (record) openPayslip(record);
-      return;
-    }
-
-    if (target.closest('button, a, input, select, textarea')) return;
+    if (target.closest('button, a, input, select, textarea') && !target.closest('.view-btn')) return;
     const row = target.closest('tr.payroll-record-row');
-    if (row) togglePayrollRow(row);
+    if (row) openPayrollRow(row);
   });
   $('payrollTableBody')?.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const row = e.target instanceof Element ? e.target.closest('tr.payroll-record-row') : null;
     if (!row || e.target !== row) return;
     e.preventDefault();
-    togglePayrollRow(row);
+    openPayrollRow(row);
   });
+}
+
+function openPayrollRow(row) {
+  const record = state.records.find(r => r.id === row.dataset.id);
+  if (record) openPayslip(record);
 }
 
 function openPayslip(record) {
