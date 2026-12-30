@@ -1732,6 +1732,12 @@ function renderCategoryRulesList() {
   listEl.replaceChildren(frag);
 }
 
+const linkedWorkerMessage = 'This worker has linked history and cannot be removed from the roster. Leave them out of monthly payroll instead.';
+
+function isLinkedWorker(roster, name) {
+  return Object.hasOwn(roster?.employeeIdsByName ?? {}, name);
+}
+
 function renderRosterList() {
   const rosterListContainer = $('rosterListContainer'); if (!rosterListContainer) return;
   const filterCat = $('rosterCategoryFilter')?.value || 'ALL'; const frag = document.createDocumentFragment(); let count = 0;
@@ -1786,16 +1792,25 @@ function renderRosterList() {
       editBtn.dataset.name = name;
       editBtn.textContent = 'Edit';
 
-      const removeBtn = document.createElement('button');
-      removeBtn.type = 'button';
-      removeBtn.className = 'remove-worker-btn rounded-lg p-1 text-danger transition-all hover:bg-danger/15';
-      removeBtn.dataset.cat = cat;
-      removeBtn.dataset.name = name;
-      removeBtn.title = 'Remove employee';
-      removeBtn.setAttribute('aria-label', 'Remove ' + name + ' from ' + cat);
-      removeBtn.innerHTML = '<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
-
-      actions.append(editBtn, removeBtn);
+      actions.appendChild(editBtn);
+      if (isLinkedWorker(state.rosterDocs[cat], name)) {
+        const note = document.createElement('span');
+        note.className = 'text-xs text-fg-soft';
+        note.textContent = 'Linked history · cannot remove';
+        note.title = linkedWorkerMessage;
+        info.classList.add('flex-wrap');
+        info.appendChild(note);
+      } else {
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'remove-worker-btn rounded-lg p-1 text-danger transition-all hover:bg-danger/15';
+        removeBtn.dataset.cat = cat;
+        removeBtn.dataset.name = name;
+        removeBtn.title = 'Remove employee';
+        removeBtn.setAttribute('aria-label', 'Remove ' + name + ' from ' + cat);
+        removeBtn.innerHTML = '<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
+        actions.appendChild(removeBtn);
+      }
       item.append(info, actions);
       frag.appendChild(item);
     });
@@ -1871,6 +1886,7 @@ async function saveRosterDoc(cat, updater, { mode = 'update' } = {}) {
       code === 'category-exists' ||
       code === 'category-not-found' ||
       code === 'worker-exists' ||
+      code === 'worker-linked' ||
       code === 'worker-not-found'
     ) {
       error = err.message;
@@ -1997,6 +2013,11 @@ if (state.isOwner) {
 async function removeWorkerFromRoster(cat, name) {
   if (!confirm(`Remove "${name}" from the ${cat} roster?`)) return;
   const result = await saveRosterDoc(cat, (existing) => {
+    if (isLinkedWorker(existing, name)) {
+      const err = new Error(linkedWorkerMessage);
+      err.code = 'worker-linked';
+      throw err;
+    }
     const workers = (Array.isArray(existing.workers) ? existing.workers : []).filter((w) => w !== name);
     const nextWorkerRules = { ...(existing.workerRules || {}) };
     delete nextWorkerRules[name];

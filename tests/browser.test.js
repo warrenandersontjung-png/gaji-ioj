@@ -628,3 +628,45 @@ test('individual payslip shares the download JPEG, handles cancellation and stay
   await page.waitForFunction(() => typeof window.exportPayslipImage === 'function');
   await expect(page.locator('#sharePayslipBtn')).toBeHidden();
 });
+
+test('roster rechecks links at removal and still lets owners remove unlinked workers', async t => {
+  const { seed, login, errors } = await localApp(t);
+  const category = 'Synthetic', linked = randomUUID(), removable = randomUUID();
+  const roster = { category, workers: [linked, removable] };
+  const ref = db => doc(db, 'worker_roster', category);
+  await seed(db => setDoc(ref(db), roster));
+  const page = await login('owner', 1440);
+  await page.evaluate(() => { location.hash = 'roster'; });
+  const row = name => page.locator('#rosterListContainer > div').filter({ hasText: name });
+  const linkedRow = row(linked);
+  const message = 'This worker has linked history and cannot be removed from the roster. Leave them out of monthly payroll instead.';
+
+  // Another session links this worker while the owner is confirming removal.
+  const employeeIdsByName = { [linked]: randomUUID() };
+  const dialog = page.waitForEvent('dialog');
+  const click = linkedRow.locator('.remove-worker-btn').click();
+  const confirmation = await dialog;
+  try {
+    await seed(db => setDoc(ref(db), { ...roster, employeeIdsByName }));
+  } finally {
+    await confirmation.accept();
+  }
+  await click;
+  await expect(page.locator('#toastHost')).toContainText(message);
+  await expect(page.locator('#toastHost')).not.toContainText('Permission denied');
+  await expect(linkedRow.getByText('Linked history · cannot remove')).toHaveAttribute('title', message);
+  await expect(linkedRow.locator('.remove-worker-btn')).toHaveCount(0);
+  await expect(linkedRow.locator('.edit-worker-btn')).toBeEnabled();
+  await seed(async db => {
+    expect((await getDocFromServer(ref(db))).data()).toEqual({ ...roster, employeeIdsByName });
+    expect((await getDocs(collection(db, 'audit_logs'))).size).toBe(0);
+  });
+
+  page.once('dialog', prompt => prompt.accept());
+  await row(removable).locator('.remove-worker-btn').click();
+  await expect(row(removable)).toHaveCount(0);
+  await seed(async db => {
+    expect((await getDocFromServer(ref(db))).data()).toMatchObject({ workers: [linked], employeeIdsByName });
+  });
+  expect(errors).toEqual([]);
+});
