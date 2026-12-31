@@ -330,3 +330,30 @@ test('snapshot guards trust top-level data or usable status-backed historical fi
     }
   }
 });
+
+test('archive preserves linked legacy calculations and both guards still protect rule edits', async () => {
+  const name = 'Synthetic';
+  const path = 'worker_roster/A';
+  const record = { workerName: name, workerType: 'A', recordMonth: '2030-12', metrics: {} };
+  const override = { rules: [{ id: 'fixed', type: 'fixed', label: 'Synthetic', rate: 1 }] };
+  const original = { category: 'A', workers: [name], workerRules: { [name]: override },
+    employeeIdsByName: { [name]: 'synthetic' } };
+  const { store, data } = setup({ [path]: original, 'payroll_records/history': record });
+  const render = () => JSON.stringify(payslipPayload(record, {}, { A: data.get(path) }));
+  const before = render();
+  for (const inactive of [true, false]) {
+    const previous = data.get(path);
+    await store.setWorkerInactive('A', name, inactive);
+    const current = data.get(path);
+    assert.deepEqual(current.workerRules[name], { ...override, inactive });
+    assert.deepEqual(current.workers, original.workers);
+    assert.deepEqual(current.employeeIdsByName, original.employeeIdsByName);
+    await store.checkRosterChange(null, previous, current);
+    assert.equal(render(), before);
+    await assert.rejects(store.checkRosterChange(null, current, { ...current, workerRules: {} }), /appliedRules/);
+    await assert.rejects(store.editEmployee({ cat: 'A', newCat: 'A', name, newName: name,
+      original: editValues({}, override), draft: { rules: [] } }), /appliedRules/);
+  }
+  const admin = payrollStore(null, {}, { user: {}, role: 'admin' });
+  assert.throws(() => admin.setWorkerInactive('A', name, true), /owner/);
+});
