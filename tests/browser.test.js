@@ -670,3 +670,71 @@ test('roster rechecks links at removal and still lets owners remove unlinked wor
   });
   expect(errors).toEqual([]);
 });
+
+test('archive and reactivate update owner, admin and Lombok entry without hiding linked history', async t => {
+  const { seed, login, errors } = await localApp(t);
+  const category = 'Synthetic', regular = randomUUID(), lombok = randomUUID();
+  const workers = [regular, lombok], employeeIdsByName = { [regular]: randomUUID() };
+  const roster = db => doc(db, 'worker_roster', category);
+  await seed(db => setDoc(roster(db), { category, workers, employeeIdsByName,
+    workerRules: { [lombok]: { isLombok: true } } }));
+  const owner = await login('owner', 1440);
+  const admin = await login('admin', 390);
+  const month = await owner.inputValue('#recordMonth');
+  const history = { workerName: regular, workerType: category, recordMonth: month, metrics: {},
+    employeeId: employeeIdsByName[regular], timestamp: Timestamp.now() };
+  await seed(db => setDoc(doc(db, 'payroll_records', regular + '__' + month), history));
+  const go = section => owner.evaluate(hash => { location.hash = hash; }, section);
+  await go('enter');
+  for (const page of [owner, admin]) {
+    await page.selectOption('#workerType', category);
+    await page.selectOption('#workerName', regular);
+  }
+  await go('lombok');
+  await owner.selectOption('#lombokWorker', lombok);
+  const row = name => owner.locator('#rosterListContainer > div').filter({ hasText: name });
+  const entry = async count => {
+    for (const page of [owner, admin]) {
+      await expect(page.locator('#workerName option').filter({ hasText: regular })).toHaveCount(count);
+      await expect(page.locator('#workerName option').filter({ hasText: lombok })).toHaveCount(0);
+    }
+    await expect(owner.locator('#lombokWorker option').filter({ hasText: lombok })).toHaveCount(count);
+  };
+  await go('roster');
+  await expect(row(regular)).toContainText('Linked history · cannot remove');
+  await expect(admin.locator('#showArchived')).toHaveCount(0);
+  for (const name of workers) {
+    await row(name).getByRole('button', { name: 'Archive', exact: true }).click();
+    await expect(row(name)).toHaveCount(0);
+  }
+  await entry(0);
+  await expect(admin.locator('#workerName')).toHaveValue('');
+  await expect(owner.locator('#lombokWorker')).toHaveValue('');
+  await seed(async db => {
+    const saved = (await getDocFromServer(roster(db))).data();
+    expect(saved).toMatchObject({ workers, employeeIdsByName, workerRules: {
+      [regular]: { inactive: true }, [lombok]: { inactive: true, isLombok: true }
+    } });
+  });
+  await go('table');
+  const historical = owner.locator('#payrollTableBody tr').filter({ hasText: regular });
+  await expect(historical).toBeVisible();
+  await expect(historical).toContainText('Linked history · read only');
+  await go('roster');
+  await owner.check('#showArchived');
+  for (const name of workers) {
+    await expect(row(name).locator('.remove-worker-btn')).toHaveCount(0);
+    await row(name).getByRole('button', { name: 'Reactivate' }).click();
+    await expect(row(name).getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
+  }
+  await owner.uncheck('#showArchived');
+  await entry(1);
+  await expect(row(lombok).locator('.remove-worker-btn')).toBeVisible();
+  await seed(async db => {
+    expect((await getDocFromServer(roster(db))).data()).toMatchObject({ workers, employeeIdsByName });
+    const audits = await getDocs(collection(db, 'audit_logs'));
+    expect(audits.docs.filter(d => d.data().action === 'category.edit' &&
+      d.data().changedFields.includes('workerRules'))).toHaveLength(4);
+  });
+  expect(errors).toEqual([]);
+});

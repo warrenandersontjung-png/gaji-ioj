@@ -338,10 +338,11 @@
               <button type="submit" class="btn btn-warn w-full !py-3 text-xs shadow-md">+ Add to Roster</button>
             </form>
 
-            <!-- Active Roster Directory -->
+            <!-- Roster Directory -->
             <div class="space-y-3.5 rounded-2xl border border-line/70 bg-inset/60 p-5 shadow-inner">
               <div class="flex flex-wrap items-center justify-between gap-3">
-                <h3 class="text-[11px] font-bold uppercase tracking-wider text-fg-soft">Active Roster Directory</h3>
+                <h3 class="text-[11px] font-bold uppercase tracking-wider text-fg-soft">Roster Directory</h3>
+                <label class="flex items-center gap-2 text-xs text-fg-soft"><input type="checkbox" id="showArchived" class="accent-brand" /> Show archived</label>
                 <select id="rosterCategoryFilter" aria-label="Filter roster by category" class="field !w-auto !py-1.5 !px-3 !text-[11px] !text-warn font-semibold"></select>
               </div>
               <div id="rosterListContainer" class="max-h-[28rem] divide-y divide-line/60 overflow-y-auto rounded-xl border border-line/60 bg-panel/40 p-2"></div>

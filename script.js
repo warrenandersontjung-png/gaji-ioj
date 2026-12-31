@@ -73,6 +73,10 @@ function getAvailableCategories() {
   return state.isOwner ? getAllCategories() : state.allowedCategories.slice();
 }
 
+function isArchived(category, name) {
+  return state.rosterDocs[category]?.workerRules?.[name]?.inactive === true;
+}
+
 function getLombokWorkers() {
   const list = [];
   Object.entries(state.rosterDocs).forEach(([cat, docData]) => {
@@ -249,18 +253,23 @@ function updateWorkerOptions() {
   const allowed = getAvailableCategories();
   const lombokNames = getLombokNames();
   const prev = workerSelect.value;
-  const workers = (cat && allowed.includes(cat) ? (state.roster[cat] || []) : []).filter((name) => !lombokNames.has(name));
+  const workers = (cat && allowed.includes(cat) ? (state.roster[cat] || []) : []).filter((name) => !isArchived(cat, name) && !lombokNames.has(name));
   workerSelect.replaceChildren(new Option('Select Worker', '', true, true)); workerSelect.firstElementChild.disabled = true;
   workers.forEach((name) => workerSelect.appendChild(new Option(name, name)));
   if (prev && workers.includes(prev)) workerSelect.value = prev;
+  else if (prev && isArchived(cat, prev)) {
+    $('kasbonKantorInput').value = '0';
+    $('hasKerajinanBonus').selectedIndex = 0;
+  }
 }
 function populateLombokWorkerDropdown() {
   const sel = $('lombokWorker'); if (!sel) return;
   const prev = sel.value;
-  const lombokWorkers = getLombokWorkers();
+  const lombokWorkers = getLombokWorkers().filter(w => !isArchived(w.category, w.name));
   sel.replaceChildren(new Option('Select Lombok Worker', '', true, true)); sel.firstElementChild.disabled = true;
   lombokWorkers.forEach((w) => sel.appendChild(new Option(`${w.name} — ${w.category}`, w.name)));
   if (prev && lombokWorkers.some((w) => w.name === prev)) sel.value = prev;
+  else if (prev) sel.dispatchEvent(new Event('change'));
 }
 
 /* ==========================================================================
@@ -1740,16 +1749,19 @@ function isLinkedWorker(roster, name) {
 
 function renderRosterList() {
   const rosterListContainer = $('rosterListContainer'); if (!rosterListContainer) return;
+  const showArchived = $('showArchived').checked;
   const filterCat = $('rosterCategoryFilter')?.value || 'ALL'; const frag = document.createDocumentFragment(); let count = 0;
   const lombokNames = getLombokNames();
   Object.entries(state.roster).forEach(([cat, workers]) => {
     if (filterCat !== 'ALL' && filterCat !== cat) return;
     workers.forEach((name) => {
+      const archived = isArchived(cat, name);
+      if (archived && !showArchived) return;
       count++;
       const isLombok = lombokNames.has(name);
       const hasCustom = Boolean(state.rosterDocs[cat]?.workerRules?.[name]?.rules?.length || state.rosterDocs[cat]?.workerRules?.[name]?.excludeBaseSalary || state.rosterDocs[cat]?.workerRules?.[name]?.inheritCategoryRules === false);
       const item = document.createElement('div');
-      item.className = 'flex items-center justify-between gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-panel/70';
+      item.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-panel/70';
 
       const info = document.createElement('div');
       info.className = 'flex min-w-0 items-center gap-2';
@@ -1784,7 +1796,7 @@ function renderRosterList() {
       }
 
       const actions = document.createElement('div');
-      actions.className = 'flex shrink-0 items-center gap-1';
+      actions.className = 'flex flex-wrap items-center justify-end gap-1';
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
       editBtn.className = 'edit-worker-btn rounded-lg border border-brand/40 bg-brand/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-brand hover:bg-brand/20';
@@ -1792,7 +1804,23 @@ function renderRosterList() {
       editBtn.dataset.name = name;
       editBtn.textContent = 'Edit';
 
-      actions.appendChild(editBtn);
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'rounded-lg border border-line px-2 py-1 text-xs text-fg-soft hover:bg-panel/70';
+      toggle.textContent = archived ? 'Reactivate' : 'Archive';
+      toggle.addEventListener('click', async () => {
+        toggle.disabled = true;
+        try {
+          await store.setWorkerInactive(cat, name, !archived);
+          toast(archived ? 'Worker reactivated.' : 'Worker archived. Payroll history is unchanged.', 'success');
+        } catch (err) {
+          toast(err.message || 'Could not update the roster.', 'error');
+        } finally {
+          toggle.disabled = false;
+        }
+      });
+      if (!archived) actions.appendChild(editBtn);
+      actions.appendChild(toggle);
       if (isLinkedWorker(state.rosterDocs[cat], name)) {
         const note = document.createElement('span');
         note.className = 'text-xs text-fg-soft';
@@ -1800,7 +1828,7 @@ function renderRosterList() {
         note.title = linkedWorkerMessage;
         info.classList.add('flex-wrap');
         info.appendChild(note);
-      } else {
+      } else if (!archived) {
         const removeBtn = document.createElement('button');
         removeBtn.type = 'button';
         removeBtn.className = 'remove-worker-btn rounded-lg p-1 text-danger transition-all hover:bg-danger/15';
@@ -1818,12 +1846,13 @@ function renderRosterList() {
   if (count === 0) {
     const empty = document.createElement('p');
     empty.className = 'p-4 text-center text-xs italic text-dim';
-    empty.textContent = 'No workers in this category.';
+    empty.textContent = showArchived ? 'No workers in this category.' : 'No active workers. Select Show archived to check for archived workers.';
     rosterListContainer.replaceChildren(empty);
   } else {
     rosterListContainer.replaceChildren(frag);
   }
 }
+on($('showArchived'), 'change', renderRosterList);
 on($('rosterCategoryFilter'), 'change', renderRosterList);
 on($('ruleCategorySelect'), 'change', renderCategoryRulesList);
 $('rosterListContainer')?.addEventListener('click', (e) => {
@@ -2017,6 +2046,9 @@ async function removeWorkerFromRoster(cat, name) {
       const err = new Error(linkedWorkerMessage);
       err.code = 'worker-linked';
       throw err;
+    }
+    if (existing.workerRules?.[name]?.inactive === true) {
+      throw new Error('This worker is archived. Reactivate them before removing them.');
     }
     const workers = (Array.isArray(existing.workers) ? existing.workers : []).filter((w) => w !== name);
     const nextWorkerRules = { ...(existing.workerRules || {}) };

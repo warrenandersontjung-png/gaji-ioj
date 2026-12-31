@@ -35,6 +35,11 @@ function requireSnapshots(records, configChanged, changedWages = []) {
   }
 }
 
+// Both guards compare only payroll fields. Entry visibility (inactive) is not a pay rule.
+function payrollConfigChanged(before, after, name, nextName = name) {
+  return !same(getEffectiveWorkerConfig(before, name), getEffectiveWorkerConfig(after, nextName));
+}
+
 export function hasCompleteWages(wage) {
   return wageKeys.every(key => Number.isSafeInteger(wage?.[key]) && wage[key] >= 0);
 }
@@ -186,7 +191,7 @@ export function payrollStore(db, sdk, actor) {
         workerRules: { ...(move ? target.workerRules : workerRules), [newName]: { ...previous, ...merged } }
       };
       validateRules(updated);
-      const changedConfig = move || !same(getEffectiveWorkerConfig(source, name), getEffectiveWorkerConfig(updated, newName));
+      const changedConfig = move || payrollConfigChanged(source, updated, name, newName);
       requireSnapshots(records, () => changedConfig, wageKeys.filter(k => latest[k] !== nextWage[k]));
       audit(tx, 'employee.edit', 'default_wages', newName,
         { ...wage, ...latest, workerName: name, workerType: cat },
@@ -196,6 +201,21 @@ export function payrollStore(db, sdk, actor) {
       tx.set(to, updated);
       tx.set(newRef, nextWage);
       if (rename && wage) tx.delete(oldRef);
+    });
+  }
+
+  // Visibility only: preserve membership, identity links, pay settings and pending inputs.
+  function setWorkerInactive(category, name, inactive) {
+    if (actor.role !== 'owner') throw new Error('Only the owner can change roster visibility.');
+    return runTransaction(db, async tx => {
+      const roster = ref('worker_roster', category);
+      const current = (await tx.get(roster)).data();
+      if (!current?.workers?.includes(name)) throw new Error('Roster changed. Refresh and try again.');
+      const previous = current.workerRules?.[name] || {};
+      if ((previous.inactive === true) === inactive) return;
+      const workerRules = { ...current.workerRules, [name]: { ...previous, inactive } };
+      audit(tx, 'category.edit', 'worker_roster', category, current, { workerRules });
+      tx.update(roster, { workerRules, updatedAt: serverTimestamp() });
     });
   }
 
@@ -213,10 +233,7 @@ export function payrollStore(db, sdk, actor) {
     if (same(before?.rules, after?.rules) && same(before?.workerRules, after?.workerRules)) return;
     const category = before?.category || after.category;
     const history = await getDocsFromServer(query(collection(db, 'payroll_records'), where('workerType', '==', category)));
-    requireSnapshots(history.docs.map(row => row.data()), record => {
-      const config = roster => getEffectiveWorkerConfig(roster, record.workerName);
-      return !same(config(before), config(after));
-    });
+    requireSnapshots(history.docs.map(row => row.data()), record => payrollConfigChanged(before, after, record.workerName));
   }
 
   async function submitLombok({ workerName, month, category, metrics, original, draft, enteredKasbonKantor, submittedBy }) {
@@ -339,5 +356,5 @@ export function payrollStore(db, sdk, actor) {
     });
   }
 
-  return { audit, submitInput, removePending, checkNames, checkRosterChange, deleteEmptyCategory, editEmployee, submitLombok, finalize };
+  return { audit, setWorkerInactive, submitInput, removePending, checkNames, checkRosterChange, deleteEmptyCategory, editEmployee, submitLombok, finalize };
 }
