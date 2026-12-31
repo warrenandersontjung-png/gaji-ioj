@@ -1,10 +1,39 @@
-import { requireMonth, PeriodError } from './payroll-month.js';
+import { requireMonth, validMonth, PeriodError } from './payroll-month.js';
 import { auditWriter } from './audit-log.js';
 import { getEffectiveWorkerConfig, normalizeRule, resolveLoan } from './payroll-utils.js';
 
 const key = name => name.trim().replace(/\s+/g, ' ').normalize('NFC').toLowerCase();
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export const wageKeys = ['defaultGajiPokok', 'insentif', 'uangMakan', 'kasbonLama', 'potonganKasbon'];
+
+// Match the historical sources used by getRecordWorkerConfig and recordSettings.
+export function hasFrozenConfig(record) {
+  const config = record?.legacyDisplay?.config;
+  return Array.isArray(record?.appliedRules) ||
+    (Boolean(record?.snapshotStatus) && config !== null && typeof config === 'object' &&
+      !Array.isArray(config) && Array.isArray(config.rules));
+}
+
+export function hasFrozenWage(record, key) {
+  return record?.[key] !== undefined ||
+    (Boolean(record?.snapshotStatus) && Number.isFinite(record.legacyDisplay?.amounts?.[key]));
+}
+
+function requireSnapshots(records, configChanged, changedWages = []) {
+  const missing = new Map();
+  for (const record of records) {
+    const fields = changedWages.filter(key => !hasFrozenWage(record, key));
+    if (!hasFrozenConfig(record) && configChanged(record)) fields.unshift('appliedRules');
+    if (!fields.length) continue;
+    const month = validMonth(record.recordMonth) ? record.recordMonth : 'unknown month';
+    if (!missing.has(month)) missing.set(month, new Set());
+    for (const field of fields) missing.get(month).add(field);
+  }
+  if (missing.size) {
+    const details = [...missing.keys()].sort().map(month => month + ' (' + [...missing.get(month)].join(', ') + ')');
+    throw new Error('Legacy payroll needs these snapshots before editing: ' + details.join('; ') + '.');
+  }
+}
 
 export function hasCompleteWages(wage) {
   return wageKeys.every(key => Number.isSafeInteger(wage?.[key]) && wage[key] >= 0);
@@ -158,10 +187,7 @@ export function payrollStore(db, sdk, actor) {
       };
       validateRules(updated);
       const changedConfig = move || !same(getEffectiveWorkerConfig(source, name), getEffectiveWorkerConfig(updated, newName));
-      if (records.some(r => (!Array.isArray(r.appliedRules) && changedConfig) ||
-          wageKeys.some(k => r[k] === undefined && latest[k] !== nextWage[k]))) {
-        throw new Error('Legacy payroll depends on these settings. Verify and complete its snapshots before editing.');
-      }
+      requireSnapshots(records, () => changedConfig, wageKeys.filter(k => latest[k] !== nextWage[k]));
       audit(tx, 'employee.edit', 'default_wages', newName,
         { ...wage, ...latest, workerName: name, workerType: cat },
         { ...nextWage, ...merged });
@@ -173,7 +199,7 @@ export function payrollStore(db, sdk, actor) {
     });
   }
 
-  // Legacy records without appliedRules still depend on their category.
+  // Only records without frozen rules depend on their category.
   async function checkRosterChange(tx, before, after) {
     if (after) validateRules(after);
     if (!before && !after) return;
@@ -187,14 +213,10 @@ export function payrollStore(db, sdk, actor) {
     if (same(before?.rules, after?.rules) && same(before?.workerRules, after?.workerRules)) return;
     const category = before?.category || after.category;
     const history = await getDocsFromServer(query(collection(db, 'payroll_records'), where('workerType', '==', category)));
-    for (const row of history.docs) {
-      const record = row.data();
-      if (Array.isArray(record.appliedRules)) continue;
+    requireSnapshots(history.docs.map(row => row.data()), record => {
       const config = roster => getEffectiveWorkerConfig(roster, record.workerName);
-      if (!same(config(before), config(after))) {
-        throw new Error('Legacy payroll for ' + record.workerName + ' depends on the current category rules.');
-      }
-    }
+      return !same(config(before), config(after));
+    });
   }
 
   async function submitLombok({ workerName, month, category, metrics, original, draft, enteredKasbonKantor, submittedBy }) {

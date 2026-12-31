@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BONUS_KERAJINAN, formatMoney, parseMoney, rupiah, remainingLoan, payslipPayload,
   payrollLocked, calculateRuleBreakdown, getEffectiveWorkerConfig, resolveLoan } from '../payroll-utils.js';
-import { requireWages, wageKeys, editValues, mergeDraft, payrollStore, trustedPayroll, validateName, validateRules } from '../payroll-transactions.js';
+import { hasFrozenConfig, hasFrozenWage, requireWages, wageKeys, editValues, mergeDraft, payrollStore, trustedPayroll, validateName, validateRules } from '../payroll-transactions.js';
 
 test('protected history hides destructive actions even for partial metadata', () => {
   assert.equal(payrollLocked({}), false);
@@ -309,4 +309,24 @@ test('individual and bulk payslip payload preserves overrides, rounding, bonuses
   assert.equal(lombok.ruleFlags.excludeKerajinan, true);
   assert.equal(payslipPayload({ workerName }, {}, {}).totalWage, 0);
   assert.throws(() => payslipPayload({ workerName, snapshotStatus: 'complete' }, wages, {}), /Historical amounts/);
+});
+
+test('snapshot guards trust top-level data or usable status-backed historical fields only', () => {
+  const config = { rules: [] };
+  const legacyDisplay = { config, amounts: Object.fromEntries(wageKeys.map(key => [key, 0])) };
+  const frozen = { snapshotStatus: 'legacy_snapshot_incomplete', legacyDisplay };
+  assert.equal(hasFrozenConfig({ appliedRules: [] }), true);
+  assert.equal(hasFrozenConfig(frozen), true);
+  assert.equal(hasFrozenConfig({ legacyDisplay }), false);
+  for (const invalid of [undefined, null, false, 'bad', [], {}, { rules: null }]) {
+    assert.equal(hasFrozenConfig({ ...frozen, legacyDisplay: { config: invalid } }), false);
+  }
+  for (const key of wageKeys) {
+    assert.equal(hasFrozenWage({ [key]: 0 }, key), true);
+    assert.equal(hasFrozenWage(frozen, key), true);
+    assert.equal(hasFrozenWage({ legacyDisplay }, key), false);
+    for (const value of [undefined, null, '0', NaN, Infinity, -Infinity]) {
+      assert.equal(hasFrozenWage({ ...frozen, legacyDisplay: { amounts: { [key]: value } } }, key), false);
+    }
+  }
 });

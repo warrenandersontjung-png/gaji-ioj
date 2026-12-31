@@ -1,5 +1,5 @@
 import { invalidWages, zeroWages } from './wage-cases.js';
-import { calculateTotalWage } from '../payroll-utils.js';
+import { calculateTotalWage, calculateRuleBreakdown, getEffectiveWorkerConfig, payslipPayload } from '../payroll-utils.js';
 import { changeAdmin } from '../team-access.js';
 import * as firestore from 'firebase/firestore';
 import { payrollStore, editValues, wageKeys } from '../payroll-transactions.js';
@@ -720,4 +720,70 @@ test('saveRosterDoc changes category rules without losing existing identity link
   );
   assert.deepEqual(saved.rules, [...initial.rules, bonus]);
   assert.deepEqual(saved.workers, initial.workers);
+});
+
+function snapshotScenario() {
+  const db = fixture.owner.db;
+  const store = payrollStore(db, firestore, ownerActor());
+  const { cat, name, original } = employeeEdit();
+  const roster = doc(db, 'worker_roster', cat);
+  const wage = doc(db, 'default_wages', name);
+  const rule = { id: 'synthetic', label: 'Synthetic', type: 'fixed', rate: 1 };
+  const frozen = {
+    snapshotStatus: 'legacy_snapshot_incomplete',
+    legacyDisplay: {
+      config: getEffectiveWorkerConfig({ rules: [rule] }, name),
+      amounts: { ...zeroWages, kasbonKantor: 0 }
+    }
+  };
+  const seed = (recordMonth, fields) => testEnv.withSecurityRulesDisabled(ctx =>
+    setDoc(doc(ctx.firestore(), 'payroll_records', recordMonth), {
+      workerName: name, workerType: cat, recordMonth, metrics: {}, ...fields
+    }));
+  const changeCategory = () => firestore.runTransaction(db, async tx => {
+    const before = (await tx.get(roster)).data();
+    const after = { ...before, rules: [{ ...rule, id: 'category' }] };
+    await store.checkRosterChange(tx, before, after);
+    tx.set(roster, after);
+  });
+  const changeWorker = draft => store.editEmployee(employeeEdit({ draft }));
+  const render = async month => {
+    const record = (await getDoc(doc(db, 'payroll_records', month))).data();
+    const wages = { [name]: (await getDoc(wage)).data() };
+    const docs = { [cat]: (await getDoc(roster)).data() };
+    const payload = payslipPayload(record, wages, docs);
+    return JSON.stringify({ payload, breakdown: calculateRuleBreakdown(payload) });
+  };
+  return { seed, frozen, changeCategory, changeWorker, render, rule, original, wage, roster, name };
+}
+
+test('frozen historical payslip stays byte-identical across worker, wage and category edits', async () => {
+  const s = snapshotScenario();
+  const month = '2030-12';
+  await s.seed(month, s.frozen);
+  const before = await s.render(month);
+  await s.changeWorker({ rules: [{ ...s.rule, rate: 2 }], insentif: s.original.insentif + 1 });
+  assert.equal((await getDoc(s.wage)).data().insentif, s.original.insentif + 1);
+  assert.equal((await getDoc(s.roster)).data().workerRules[s.name].rules[0].rate, 2);
+  assert.equal(await s.render(month), before);
+  await s.changeCategory();
+  assert.equal((await getDoc(s.roster)).data().rules.length, 1);
+  assert.equal(await s.render(month), before);
+});
+
+test('partial and live history block only affected edits with month and field diagnostics', async () => {
+  const s = snapshotScenario();
+  const { config, amounts } = s.frozen.legacyDisplay;
+  await s.seed('2030-11', { ...s.frozen, legacyDisplay: { amounts } });
+  await s.seed('2030-12', { ...s.frozen, legacyDisplay: { config, amounts: { ...amounts, insentif: NaN } } });
+  const rules = { rules: [s.rule] };
+  const wage = { insentif: s.original.insentif + 1 };
+  const blocked = details => ({ message: 'Legacy payroll needs these snapshots before editing: ' + details + '.' });
+  await assert.rejects(s.changeWorker(rules), blocked('2030-11 (appliedRules)'));
+  await assert.rejects(s.changeCategory(), blocked('2030-11 (appliedRules)'));
+  await assert.rejects(s.changeWorker(wage), blocked('2030-12 (insentif)'));
+  await s.seed('2031-01', {});
+  await assert.rejects(s.changeWorker({ ...rules, ...wage }),
+    blocked('2030-11 (appliedRules); 2030-12 (insentif); 2031-01 (appliedRules, insentif)'));
+  await assert.rejects(s.changeCategory(), blocked('2030-11 (appliedRules); 2031-01 (appliedRules)'));
 });
