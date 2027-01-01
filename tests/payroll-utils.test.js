@@ -357,3 +357,13 @@ test('archive preserves linked legacy calculations and both guards still protect
   const admin = payrollStore(null, {}, { user: {}, role: 'admin' });
   assert.throws(() => admin.setWorkerInactive('A', name, true), /owner/);
 });
+
+test('two consecutive loan snapshots carry only the regular balance forward', () => {
+  const unit = 10 ** 6;
+  const first = resolveLoan({ kasbonLama: 20 * unit, potonganKasbon: unit });
+  assert.equal(first.sisaKasbon, 19 * unit);
+  const next = { kasbonLama: first.sisaKasbon, potonganKasbon: 2 * unit };
+  for (const kasbonKantor of [0, unit, 3 * unit]) {
+    assert.equal(resolveLoan({ ...next, kasbonKantor }).sisaKasbon, 17 * unit);
+  }
+});

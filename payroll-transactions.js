@@ -19,7 +19,7 @@ export function hasFrozenWage(record, key) {
     (Boolean(record?.snapshotStatus) && Number.isFinite(record.legacyDisplay?.amounts?.[key]));
 }
 
-function requireSnapshots(records, configChanged, changedWages = []) {
+export function requireSnapshots(records, configChanged, changedWages = []) {
   const missing = new Map();
   for (const record of records) {
     const fields = changedWages.filter(key => !hasFrozenWage(record, key));
@@ -236,7 +236,7 @@ export function payrollStore(db, sdk, actor) {
     requireSnapshots(history.docs.map(row => row.data()), record => payrollConfigChanged(before, after, record.workerName));
   }
 
-  async function submitLombok({ workerName, month, category, metrics, original, draft, enteredKasbonKantor, submittedBy }) {
+  async function submitLombok({ workerName, month, category, metrics, original, draft, enteredKasbonKantor, submittedBy, verifyOpening }) {
     requireMonth(month);
     const recordId = `${workerName}__${month}`;
 
@@ -257,7 +257,9 @@ export function payrollStore(db, sdk, actor) {
       if (pending.data()?.status === 'pending') throw new Error('Resolve the pending input before filing Lombok payroll.');
       const roster = await transaction.get(ref('worker_roster', category));
       const snapshot = trustedPayroll(roster.data(), workerName, category, true, metrics);
-      const cfg = mergeDraft(original, draft, editValues(requireWages(wageSnap.data())));
+      const wage = requireWages(wageSnap.data());
+      if (verifyOpening) await verifyOpening(transaction, wage);
+      const cfg = mergeDraft(original, draft, editValues(wage));
       const { kasbonLama, potonganKasbon, sisaKasbon } = resolveLoan({}, cfg);
 
       audit(transaction, 'payroll.lombok', 'payroll_records', recordId);
