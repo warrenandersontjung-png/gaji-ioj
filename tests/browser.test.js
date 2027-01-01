@@ -188,6 +188,7 @@ test('posting, correcting and deleting in the UI reconcile the running loan exac
 
   await row.locator('.view-btn').click();
   await owner.click('#editRecordBtn');
+  await owner.uncheck('#syncDefaults');
   await owner.fill('#editPotonganKasbon', String(correction));
   await owner.click('#editForm button[type=submit]');
   await expect(owner.locator('#editModal')).toBeHidden();
@@ -324,6 +325,7 @@ test('edit rejects bad balances and underflow atomically but permits an exact ze
   const { page, row, setWage, read, rejectBadBalances, payroll } = await loanCase(t);
   await row.locator('.view-btn').click();
   await page.click('#editRecordBtn');
+  await page.uncheck('#syncDefaults');
   const deduction = payroll.potonganKasbon + 1;
   await page.fill('#editPotonganKasbon', String(deduction));
   const submit = () => page.click('#editForm button[type=submit]');
@@ -361,6 +363,7 @@ test('month move preserves finalized input links and refuses occupied targets be
   const before = await read();
   await row.locator('.view-btn').click();
   await page.click('#editRecordBtn');
+  await page.uncheck('#syncDefaults');
   await page.fill('#editRecordMonth', target);
   const submit = () => page.click('#editForm button[type=submit]');
   await submit();
@@ -739,7 +742,29 @@ test('archive and reactivate update owner, admin and Lombok entry without hiding
   expect(errors).toEqual([]);
 });
 
-test('payslip saves reconcile only the delta and sync four defaults only on request', async t => {
+test('Edit syncs only recurring defaults without copying the opening balance or monthly extras', async t => {
+  const { page, row, read, setWage, payroll } = await loanCase(t);
+  const kasbonLama = payroll.kasbonLama - payroll.potonganKasbon;
+  await setWage({ ...zeroWages, kasbonLama });
+  await row.locator('.view-btn').click();
+  await page.click('#editRecordBtn');
+  await expect(page.locator('#syncDefaults')).toBeChecked();
+  await page.fill('#editGajiPokok', '7');
+  await page.fill('#editUangMakan', '3');
+  await page.fill('#editInsentif', '4');
+  await page.fill('#editKasbonKantor', '2');
+  await page.selectOption('#editKerajinanBonus', 'true');
+  await page.click('#editForm button[type=submit]');
+  await expect(page.locator('#editModal')).toBeHidden();
+  const { record, wage } = await read();
+  expect(record).toMatchObject({ kasbonLama: payroll.kasbonLama, hasKerajinanBonus: true, kasbonKantor: 2, metrics: {} });
+  expect(wage).toEqual({
+    defaultGajiPokok: 7, uangMakan: 3, insentif: 4, potonganKasbon: payroll.potonganKasbon,
+    kasbonLama, updatedAt: expect.any(Timestamp)
+  });
+});
+
+test('one-off edits reconcile only the loan delta and reopening restores default sync', async t => {
   const { page, row, read, setWage, seed, payroll } = await loanCase(t);
   const initial = { ...zeroWages, kasbonLama: payroll.kasbonLama - 1, potonganKasbon: 1 };
   await setWage(initial);
@@ -747,8 +772,8 @@ test('payslip saves reconcile only the delta and sync four defaults only on requ
   const edit = async (fields, sync = false) => {
     await page.click('#editRecordBtn');
     const checkbox = page.getByRole('checkbox', { name: /Also update defaults for future months/ });
-    await expect(checkbox).not.toBeChecked();
-    if (sync) await checkbox.check();
+    await expect(checkbox).toBeChecked();
+    if (!sync) await checkbox.uncheck();
     for (const [key, value] of Object.entries(fields)) await page.fill('#edit' + key, String(value));
     await page.click('#editForm button[type=submit]');
     await expect(page.locator('#editModal')).toBeHidden();
@@ -856,7 +881,7 @@ test('sync refuses to change an earlier payslip that still depends on defaults',
   await row.locator('.view-btn').click();
   await page.click('#editRecordBtn');
   await page.fill('#editInsentif', '5');
-  await page.check('#syncDefaults');
+  await expect(page.locator('#syncDefaults')).toBeChecked();
   await page.click('#editForm button[type=submit]');
   await expect(page.locator('#toastHost')).toContainText('Legacy payroll needs');
   expect(await read()).toEqual(before);

@@ -207,7 +207,7 @@
           <span class="mt-1 block text-[10px] text-dim">Set to 0 to clear the loan from this payslip entirely.</span>
         </div>
         <label class="block text-xs text-fg-soft">
-          <input type="checkbox" id="syncDefaults" autocomplete="off" />
+          <input type="checkbox" id="syncDefaults" checked autocomplete="off" />
           Also update defaults for future months
           <span class="mt-1 block text-[10px] text-dim">Copies base salary, incentive, meal allowance and loan deduction. The loan balance is reconciled separately.</span>
         </label>
@@ -579,7 +579,7 @@
         const current = recordSnap.data();
         if (!samePeriod(current)) return toast('Record changed. Reopen it from payroll.', 'error');
         originalLoan = { kasbonLama: current.kasbonLama, potonganKasbon: current.potonganKasbon };
-        $('syncDefaults').checked = false;
+        $('syncDefaults').checked = true;
         data = { ...data, ...current, id: data.id };
         sessionStorage.setItem('selectedWorker', JSON.stringify(data));
       } catch {
