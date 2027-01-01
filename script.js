@@ -1785,112 +1785,157 @@ function isLinkedWorker(roster, name) {
   return Object.hasOwn(roster?.employeeIdsByName ?? {}, name);
 }
 
-function renderRosterList() {
-  const rosterListContainer = $('rosterListContainer'); if (!rosterListContainer) return;
-  const showArchived = $('showArchived').checked;
-  const filterCat = $('rosterCategoryFilter')?.value || 'ALL'; const frag = document.createDocumentFragment(); let count = 0;
-  const lombokNames = getLombokNames();
-  Object.entries(state.roster).forEach(([cat, workers]) => {
-    if (filterCat !== 'ALL' && filterCat !== cat) return;
-    workers.forEach((name) => {
-      const archived = isArchived(cat, name);
-      if (archived && !showArchived) return;
-      count++;
-      const isLombok = lombokNames.has(name);
-      const hasCustom = Boolean(state.rosterDocs[cat]?.workerRules?.[name]?.rules?.length || state.rosterDocs[cat]?.workerRules?.[name]?.excludeBaseSalary || state.rosterDocs[cat]?.workerRules?.[name]?.inheritCategoryRules === false);
-      const item = document.createElement('div');
-      item.className = 'flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-panel/70';
+const collapsedCategories = new Set();
 
-      const info = document.createElement('div');
-      info.className = 'flex min-w-0 items-center gap-2';
-
-      const nameSpan = document.createElement('span');
-      nameSpan.className = 'truncate text-xs font-semibold text-fg';
-      nameSpan.textContent = name;
-
-      const catSpan = document.createElement('span');
-      catSpan.className = 'shrink-0 rounded-md bg-panel px-2 py-0.5 font-mono text-[9px] text-muted';
-      catSpan.textContent = cat;
-
-      info.append(nameSpan, catSpan);
-      if (state.isOwner && payrollWagesLoaded && !hasCompleteWages(state.wages[name])) {
-        info.classList.add('flex-wrap');
-        const badge = document.createElement('span');
-        badge.className = 'rounded border border-warn/50 bg-warn/15 px-1.5 py-0.5 text-[10px] font-bold text-warn';
-        badge.textContent = 'Wage setup incomplete';
-        info.appendChild(badge);
-      }
-      if (isLombok) {
-        const lombokSpan = document.createElement('span');
-        lombokSpan.className = 'shrink-0 rounded border border-warn/50 bg-warn/15 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-warn';
-        lombokSpan.textContent = 'Lombok';
-        info.appendChild(lombokSpan);
-      }
-      if (hasCustom) {
-        const customSpan = document.createElement('span');
-        customSpan.className = 'shrink-0 rounded border border-brand/40 bg-brand/10 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-brand';
-        customSpan.textContent = 'Custom';
-        info.appendChild(customSpan);
-      }
-
-      const actions = document.createElement('div');
-      actions.className = 'flex flex-wrap items-center justify-end gap-1';
-      const editBtn = document.createElement('button');
-      editBtn.type = 'button';
-      editBtn.className = 'edit-worker-btn rounded-lg border border-brand/40 bg-brand/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-brand hover:bg-brand/20';
-      editBtn.dataset.cat = cat;
-      editBtn.dataset.name = name;
-      editBtn.textContent = 'Edit';
-
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'rounded-lg border border-line px-2 py-1 text-xs text-fg-soft hover:bg-panel/70';
-      toggle.textContent = archived ? 'Reactivate' : 'Archive';
-      toggle.addEventListener('click', async () => {
-        toggle.disabled = true;
-        try {
-          await store.setWorkerInactive(cat, name, !archived);
-          toast(archived ? 'Worker reactivated.' : 'Worker archived. Payroll history is unchanged.', 'success');
-        } catch (err) {
-          toast(err.message || 'Could not update the roster.', 'error');
-        } finally {
-          toggle.disabled = false;
-        }
-      });
-      if (!archived) actions.appendChild(editBtn);
-      actions.appendChild(toggle);
-      if (isLinkedWorker(state.rosterDocs[cat], name)) {
-        const note = document.createElement('span');
-        note.className = 'text-xs text-fg-soft';
-        note.textContent = 'Linked history · cannot remove';
-        note.title = linkedWorkerMessage;
-        info.classList.add('flex-wrap');
-        info.appendChild(note);
-      } else if (!archived) {
-        const removeBtn = document.createElement('button');
-        removeBtn.type = 'button';
-        removeBtn.className = 'remove-worker-btn rounded-lg p-1 text-danger transition-all hover:bg-danger/15';
-        removeBtn.dataset.cat = cat;
-        removeBtn.dataset.name = name;
-        removeBtn.title = 'Remove employee';
-        removeBtn.setAttribute('aria-label', 'Remove ' + name + ' from ' + cat);
-        removeBtn.innerHTML = '<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>';
-        actions.appendChild(removeBtn);
-      }
-      item.append(info, actions);
-      frag.appendChild(item);
-    });
-  });
-  if (count === 0) {
-    const empty = document.createElement('p');
-    empty.className = 'p-4 text-center text-xs italic text-dim';
-    empty.textContent = showArchived ? 'No workers in this category.' : 'No active workers. Select Show archived to check for archived workers.';
-    rosterListContainer.replaceChildren(empty);
-  } else {
-    rosterListContainer.replaceChildren(frag);
+function showRosterPanel(button, category) {
+  const panel = $(button.getAttribute('aria-controls'));
+  const open = category !== undefined || panel.hidden;
+  for (const control of [$('manageCategories'), $('addRosterWorker')]) {
+    const selected = control === button && open;
+    control.setAttribute('aria-expanded', String(selected));
+    $(control.getAttribute('aria-controls')).hidden = !selected;
   }
+  if (!open) return;
+  const adding = button === $('addRosterWorker');
+  if (category !== undefined) {
+    $(adding ? 'newWorkerCategory' : 'ruleCategorySelect').value = category;
+    if (!adding) renderCategoryRulesList();
+  }
+  panel.scrollIntoView({ block: 'nearest' });
+  $(adding ? 'newWorkerName' : 'ruleCategorySelect').focus();
 }
-on($('showArchived'), 'change', renderRosterList);
+for (const id of ['manageCategories', 'addRosterWorker']) {
+  on($(id), 'click', event => showRosterPanel(event.currentTarget));
+}
+
+function rosterElement(tag, className, text) {
+  const element = document.createElement(tag);
+  element.className = className;
+  if (tag === 'button') element.type = 'button';
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function rosterWorkerRow(cat, name) {
+  const archived = isArchived(cat, name);
+  const linked = isLinkedWorker(state.rosterDocs[cat], name);
+  const item = rosterElement('li', 'roster-worker');
+  const info = rosterElement('div', 'roster-identity');
+  info.append(rosterElement('span', 'roster-name', name));
+  if (archived) info.append(rosterElement('span', 'roster-badge', 'Archived'));
+  if (linked) {
+    const note = rosterElement('span', 'roster-badge', 'Linked');
+    note.title = linkedWorkerMessage;
+    note.setAttribute('role', 'note');
+    note.setAttribute('aria-label', 'Linked history · cannot remove');
+    info.append(note);
+  }
+  if (!archived && payrollWagesLoaded && !hasCompleteWages(state.wages[name])) {
+    info.append(rosterElement('small', 'roster-incomplete', 'Wage setup incomplete'));
+  }
+
+  const actions = rosterElement('div', 'roster-actions');
+  if (!archived) {
+    const editBtn = rosterElement('button', 'edit-worker-btn', 'Edit');
+    editBtn.dataset.cat = cat;
+    editBtn.dataset.name = name;
+    actions.append(editBtn);
+  }
+  const toggle = rosterElement('button', 'roster-toggle', archived ? 'Reactivate' : 'Archive');
+  toggle.addEventListener('click', async () => {
+    toggle.disabled = true;
+    try {
+      await store.setWorkerInactive(cat, name, !archived);
+      toast(archived ? 'Worker reactivated.' : 'Worker archived. Payroll history is unchanged.', 'success');
+    } catch (err) {
+      toast(err.message || 'Could not update the roster.', 'error');
+    } finally {
+      toggle.disabled = false;
+    }
+  });
+  actions.append(toggle);
+  if (!linked && !archived) {
+    const removeBtn = rosterElement('button', 'remove-worker-btn', 'Remove');
+    removeBtn.dataset.cat = cat;
+    removeBtn.dataset.name = name;
+    removeBtn.title = 'Remove employee';
+    removeBtn.setAttribute('aria-label', 'Remove ' + name + ' from ' + cat);
+    actions.append(removeBtn);
+  }
+  item.append(info, actions);
+  return item;
+}
+
+function rosterCard(cat, active, names, index, searching) {
+  const card = rosterElement('section', 'roster-card');
+  const header = rosterElement('div', 'roster-card-header');
+  const heading = document.createElement('h3');
+  const disclosure = rosterElement('button', 'roster-disclosure');
+  disclosure.append(rosterElement('span', 'roster-category', cat),
+    rosterElement('span', 'roster-count', active + ' active'));
+  heading.append(disclosure);
+  const tools = rosterElement('div', 'roster-card-tools');
+  for (const [label, target] of [['+ Add worker', 'addRosterWorker'], ['Rules', 'manageCategories']]) {
+    const button = rosterElement('button', 'roster-shortcut', label);
+    button.setAttribute('aria-label', label + ' · ' + cat);
+    button.addEventListener('click', () => showRosterPanel($(target), cat));
+    tools.append(button);
+  }
+  header.append(heading, tools);
+  const list = rosterElement('ul', 'roster-members');
+  list.id = 'roster-members-' + index;
+  disclosure.setAttribute('aria-controls', list.id);
+  function expand(open) {
+    list.hidden = !open;
+    disclosure.setAttribute('aria-expanded', String(open));
+  }
+  expand(searching || !collapsedCategories.has(cat));
+  disclosure.addEventListener('click', () => {
+    expand(list.hidden);
+    if (list.hidden) collapsedCategories.add(cat);
+    else collapsedCategories.delete(cat);
+  });
+  for (const name of names) list.append(rosterWorkerRow(cat, name));
+  if (!names.length) list.append(rosterElement('li', 'roster-empty', 'No workers yet. Add a worker to this category.'));
+  card.append(header, list);
+  return card;
+}
+
+function renderRosterList() {
+  const container = $('rosterListContainer');
+  if (!container || !state.isOwner) return;
+  const status = $('rosterStatus').querySelector('input:checked').value;
+  const search = $('rosterSearch').value.trim().toLocaleLowerCase();
+  const filter = $('rosterCategoryFilter').value || 'ALL';
+  const categories = getAllCategories();
+  const frag = document.createDocumentFragment();
+  let active = 0, archived = 0, matches = 0;
+  categories.forEach((cat, index) => {
+    const workers = state.roster[cat] || [];
+    const count = workers.filter(name => !isArchived(cat, name)).length;
+    active += count;
+    archived += workers.length - count;
+    if (filter !== 'ALL' && filter !== cat) return;
+    const names = workers.filter(name =>
+      (status === 'all' || isArchived(cat, name) === (status === 'archived')) &&
+      name.toLocaleLowerCase().includes(search));
+    if (!names.length && (search || workers.length || status === 'archived')) return;
+    matches += names.length;
+    frag.append(rosterCard(cat, count, names, index, Boolean(search)));
+  });
+  $('rosterSummary').textContent = active + ' active across ' + categories.length +
+    (categories.length === 1 ? ' category' : ' categories') + (archived ? ' · ' + archived + ' archived' : '');
+  $('rosterResults').textContent = matches + (matches === 1 ? ' worker found' : ' workers found');
+  if (!frag.childElementCount) {
+    const message = search ? 'No workers match your search. Try another name or filter.' :
+      !categories.length ? 'Create a category to start adding workers.' :
+      status === 'archived' ? 'No archived workers in this selection.' : 'No active workers here. Select All to show archived workers.';
+    frag.append(rosterElement('p', 'roster-empty', message));
+  }
+  container.replaceChildren(frag);
+}
+on($('rosterSearch'), 'input', renderRosterList);
+on($('rosterStatus'), 'change', renderRosterList);
 on($('rosterCategoryFilter'), 'change', renderRosterList);
 on($('ruleCategorySelect'), 'change', renderCategoryRulesList);
 $('rosterListContainer')?.addEventListener('click', (e) => {

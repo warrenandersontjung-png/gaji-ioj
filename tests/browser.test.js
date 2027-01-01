@@ -118,6 +118,7 @@ test('posting, correcting and deleting in the UI reconcile the running loan exac
   const owner = await login('owner', 1440);
   const go = (page, section) => page.evaluate(hash => { location.hash = hash; }, section);
   await go(owner, 'roster');
+  await owner.click('#addRosterWorker');
   await owner.selectOption('#newWorkerCategory', category);
   await owner.fill('#newWorkerName', worker);
   await owner.click('#addWorkerForm button[type=submit]');
@@ -640,7 +641,7 @@ test('roster rechecks links at removal and still lets owners remove unlinked wor
   await seed(db => setDoc(ref(db), roster));
   const page = await login('owner', 1440);
   await page.evaluate(() => { location.hash = 'roster'; });
-  const row = name => page.locator('#rosterListContainer > div').filter({ hasText: name });
+  const row = name => page.locator('#rosterListContainer .roster-worker').filter({ hasText: name });
   const linkedRow = row(linked);
   const message = 'This worker has linked history and cannot be removed from the roster. Leave them out of monthly payroll instead.';
 
@@ -657,7 +658,7 @@ test('roster rechecks links at removal and still lets owners remove unlinked wor
   await click;
   await expect(page.locator('#toastHost')).toContainText(message);
   await expect(page.locator('#toastHost')).not.toContainText('Permission denied');
-  await expect(linkedRow.getByText('Linked history · cannot remove')).toHaveAttribute('title', message);
+  await expect(linkedRow.getByRole('note', { name: 'Linked history · cannot remove' })).toHaveAttribute('title', message);
   await expect(linkedRow.locator('.remove-worker-btn')).toHaveCount(0);
   await expect(linkedRow.locator('.edit-worker-btn')).toBeEnabled();
   await seed(async db => {
@@ -695,7 +696,7 @@ test('archive and reactivate update owner, admin and Lombok entry without hiding
   }
   await go('lombok');
   await owner.selectOption('#lombokWorker', lombok);
-  const row = name => owner.locator('#rosterListContainer > div').filter({ hasText: name });
+  const row = name => owner.locator('#rosterListContainer .roster-worker').filter({ hasText: name });
   const entry = async count => {
     for (const page of [owner, admin]) {
       await expect(page.locator('#workerName option').filter({ hasText: regular })).toHaveCount(count);
@@ -704,7 +705,7 @@ test('archive and reactivate update owner, admin and Lombok entry without hiding
     await expect(owner.locator('#lombokWorker option').filter({ hasText: lombok })).toHaveCount(count);
   };
   await go('roster');
-  await expect(row(regular)).toContainText('Linked history · cannot remove');
+  await expect(row(regular).getByRole('note', { name: 'Linked history · cannot remove' })).toHaveText('Linked');
   await expect(admin.locator('#showArchived')).toHaveCount(0);
   for (const name of workers) {
     await row(name).getByRole('button', { name: 'Archive', exact: true }).click();
@@ -730,7 +731,7 @@ test('archive and reactivate update owner, admin and Lombok entry without hiding
     await row(name).getByRole('button', { name: 'Reactivate' }).click();
     await expect(row(name).getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
   }
-  await owner.uncheck('#showArchived');
+  await owner.getByRole('radio', { name: 'Active', exact: true }).check();
   await entry(1);
   await expect(row(lombok).locator('.remove-worker-btn')).toBeVisible();
   await seed(async db => {
@@ -885,4 +886,85 @@ test('sync refuses to change an earlier payslip that still depends on defaults',
   await page.click('#editForm button[type=submit]');
   await expect(page.locator('#toastHost')).toContainText('Legacy payroll needs');
   expect(await read()).toEqual(before);
+});
+
+test('roster search, status, category shortcuts and responsive actions stay scoped to the right worker', async t => {
+  const { seed, login, errors } = await localApp(t);
+  const linked = 'Sample Alpha', other = 'Sample Beta', archived = 'Retired Alpha';
+  const long = 'Synthetic'.repeat(9);
+  await seed(async db => {
+    for (const [category, workers, settings] of [
+      ['Group A', [linked, other], { employeeIdsByName: { [linked]: randomUUID() } }],
+      ['Group B', [long, archived], { workerRules: { [archived]: { inactive: true } } }]
+    ]) {
+      await setDoc(doc(db, 'worker_roster', category), { category, workers, ...settings });
+      for (const name of workers) await setDoc(doc(db, 'default_wages', name), zeroWages);
+    }
+  });
+  const page = await login('owner', 1440);
+  await page.click('#themeToggleBtn');
+  await page.evaluate(() => { location.hash = 'roster'; });
+  const rows = page.locator('.roster-worker');
+  const row = name => rows.filter({ hasText: name });
+  const filter = name => page.getByRole('radio', { name, exact: true });
+  const search = page.getByRole('searchbox', { name: 'Search workers by name' });
+  await expect(filter('Active')).toBeChecked();
+  await expect(page.locator('#rosterSummary')).toHaveText('3 active across 2 categories · 1 archived');
+  await expect(rows).toHaveCount(3);
+  await expect(row(archived)).toHaveCount(0);
+  await expect(row(linked).getByRole('note')).toHaveAccessibleName('Linked history · cannot remove');
+  await expect(row(linked).locator('.remove-worker-btn')).toHaveCount(0);
+  await expect(row(other).locator('.remove-worker-btn')).toBeVisible();
+  const first = page.locator('.roster-card').filter({ hasText: 'Group A' });
+  const disclosure = first.locator('.roster-disclosure');
+  await disclosure.click();
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await expect(row(linked)).toBeHidden();
+  await expect(row(long)).toBeVisible();
+  await disclosure.press('Enter');
+  await expect(row(linked)).toBeVisible();
+  await filter('Archived').check();
+  await expect(rows).toHaveCount(1);
+  await expect(row(archived).getByText('Reactivate')).toBeVisible();
+  await expect(row(archived).locator('.remove-worker-btn')).toHaveCount(0);
+  await filter('All').check();
+  await expect(rows).toHaveCount(4);
+  await search.fill('  ALPHA ');
+  await expect(rows).toHaveCount(2);
+  await expect(row(linked)).toBeVisible();
+  await expect(row(archived)).toBeVisible();
+  await page.selectOption('#rosterCategoryFilter', 'Group B');
+  await expect(rows).toHaveCount(1);
+  await filter('Active').check();
+  await expect(page.locator('#rosterListContainer')).toContainText('No workers match');
+  await search.clear();
+  await page.getByRole('button', { name: '+ Add worker · Group B' }).click();
+  await expect(page.locator('#newWorkerCategory')).toHaveValue('Group B');
+  await page.getByRole('button', { name: 'Rules · Group B' }).click();
+  await expect(page.locator('#ruleCategorySelect')).toHaveValue('Group B');
+  await expect(page.locator('#workerPanel')).toBeHidden();
+  await page.click('#manageCategories');
+  await page.selectOption('#rosterCategoryFilter', 'ALL');
+  await filter('All').check();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    // The sidebar animates the main content width when crossing the mobile breakpoint.
+    await page.locator('.portal-main').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+    const positions = await rows.evaluateAll(items => items.map(item => {
+      const buttons = [...item.querySelectorAll('.roster-actions button')];
+      return {
+        fits: item.scrollWidth <= item.clientWidth,
+        aligned: new Set(buttons.map(b => b.getBoundingClientRect().top)).size === 1,
+        edit: item.querySelector('.edit-worker-btn')?.getBoundingClientRect().left,
+        toggle: item.querySelector('.roster-toggle').getBoundingClientRect().left
+      };
+    }));
+    expect(positions.filter(p => !p.fits || !p.aligned), String(width)).toEqual([]);
+    const active = positions.filter(p => p.edit !== undefined);
+    expect(active).toHaveLength(3);
+    expect(new Set(active.map(p => p.edit)).size).toBe(1);
+    expect(new Set(active.map(p => p.toggle)).size).toBe(1);
+    expect(await page.locator('#workerRosterSection').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  expect(errors).toEqual([]);
 });

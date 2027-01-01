@@ -276,80 +276,70 @@
       </div>
     </section>
     <!-- Worker Roster, Categories & Payroll Rules (Owner Only) -->
-    <section id="workerRosterSection" class="glass glow-warn hidden overflow-hidden rounded-3xl">
-      <div class="flex flex-col gap-4 border-b border-warn/25 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+    <section id="workerRosterSection" class="glass hidden" aria-labelledby="rosterHeading">
+      <header class="roster-header">
         <div>
-          <div class="flex items-center gap-3">
+          <h2 id="rosterHeading">Worker roster</h2>
+          <p id="rosterSummary"></p>
+        </div>
+        <div class="roster-tools">
+          <button type="button" id="manageCategories" aria-controls="categoryPanel" aria-expanded="false">Categories &amp; rules</button>
+          <button type="button" id="addRosterWorker" aria-controls="workerPanel" aria-expanded="false">+ Add worker</button>
+        </div>
+      </header>
+      <section id="categoryPanel" class="roster-panel space-y-4" hidden aria-label="Categories and payroll rules">
+        <form id="addCategoryForm" class="flex flex-col gap-2 sm:flex-row" novalidate>
+          <input type="text" id="newCategoryNameInput" aria-label="New category name" required maxlength="50" placeholder="New category name (e.g. Marketing)" class="field flex-1 text-xs" />
+          <button type="submit" class="btn btn-brand shrink-0 !py-2.5 text-xs">+ Add Category</button>
+        </form>
+
+        <div class="flex flex-wrap items-center gap-2 border-t border-line/50 pt-3">
+          <select id="ruleCategorySelect" aria-label="Category to manage" class="field flex-1 text-xs font-semibold"></select>
+          <button type="button" id="deleteCategoryBtn" class="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-danger transition-all hover:bg-danger/25">Delete Category</button>
+        </div>
+
+        <div id="categoryRulesList" class="divide-y divide-line/50 rounded-xl border border-line/60 bg-panel/40 px-3"></div>
+
+        <form id="addCategoryRuleForm" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2" novalidate>
+          <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rule label</span><input type="text" id="catRuleLabel" required placeholder="Rule label (e.g. Bonus Penjualan GPS)" class="field text-xs" /></label>
+          <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rule type</span><select id="catRuleType" class="field text-xs">
+            <option value="per_unit">Per Unit (Units × Rate)</option>
+            <option value="percentage">Percentage (% of Amount)</option>
+            <option value="fixed">Fixed Allowance (Auto-added)</option>
+            <option value="insentif_override">Insentif Override</option>
+          </select></label>
+          <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rate (IDR or %)</span><input type="number" id="catRuleRate" required min="0" step="any" value="0" placeholder="Rate (IDR or % e.g. 1)" class="field font-mono text-xs" /></label>
+          <label class="block text-xs text-fg-soft"><span class="mb-1 block">Group (optional)</span><input type="text" id="catRuleCombineGroup" placeholder="Optional group (e.g. Pasang + Cek)" class="field text-xs" /></label>
+          <button type="submit" class="btn btn-ghost sm:col-span-2 !border-brand/40 !text-brand !py-2 text-xs">+ Add Category Rule</button>
+        </form>
+      </section>
+      <section id="workerPanel" class="roster-panel" hidden aria-label="Add worker">
+        <form id="addWorkerForm" class="space-y-4" novalidate>
+          <div class="flex items-center gap-2">
             <span class="h-2 w-2 rounded-full bg-warn"></span>
-            <h2 class="text-base sm:text-lg font-bold tracking-wide text-warn">Categories, Roster &amp; Payroll Rules</h2>
-            <span class="shrink-0 rounded-full border border-warn/40 bg-warn/15 px-3 py-0.5 text-[9px] font-extrabold uppercase tracking-widest text-warn shadow-sm">Owner Only</span>
+            <h3 class="text-[11px] font-bold uppercase tracking-wider text-warn">Add New Employee</h3>
           </div>
-          <p class="mt-1.5 text-xs text-muted">Manage categories, workers, and per-category or per-person calculation rules in Firebase.</p>
+          <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div><label for="newWorkerCategory" class="mb-1 block text-[10px] font-bold uppercase text-muted">Category</label><select id="newWorkerCategory" required class="field text-xs"></select></div>
+            <div><label for="newWorkerName" class="mb-1 block text-[10px] font-bold uppercase text-muted">Full Name</label><input type="text" id="newWorkerName" required placeholder="Employee name" class="field text-xs" /></div>
+          </div>
+          <button type="submit" class="btn btn-warn w-full !py-3 text-xs shadow-md">+ Add to Roster</button>
+        </form>
+      </section>
+      <div class="roster-toolbar">
+        <label class="roster-search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input id="rosterSearch" type="search" class="field" placeholder="Search workers" aria-label="Search workers by name" autocomplete="off" />
+        </label>
+        <select id="rosterCategoryFilter" aria-label="Filter roster by category" class="field"></select>
+        <div id="rosterStatus" role="radiogroup" aria-label="Worker status">
+          <label><input type="radio" name="rosterStatus" value="active" checked /><span>Active</span></label>
+          <label><input type="radio" name="rosterStatus" value="archived" /><span>Archived</span></label>
+          <label title="Show active and archived workers"><input type="radio" name="rosterStatus" id="showArchived" value="all" /><span>All</span></label>
         </div>
       </div>
-
-      <div class="space-y-6 p-6 sm:p-8">
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <!-- Categories & Category Rules -->
-          <section class="space-y-4 rounded-2xl border border-brand/30 bg-inset/60 p-5 shadow-inner">
-            <div class="flex items-center gap-2">
-              <span class="h-2 w-2 rounded-full bg-brand"></span>
-              <h3 class="text-[11px] font-bold uppercase tracking-wider text-brand">Categories &amp; Category Rules</h3>
-            </div>
-
-            <form id="addCategoryForm" class="flex flex-col gap-2 sm:flex-row" novalidate>
-              <input type="text" id="newCategoryNameInput" aria-label="New category name" required maxlength="50" placeholder="New category name (e.g. Marketing)" class="field flex-1 text-xs" />
-              <button type="submit" class="btn btn-brand shrink-0 !py-2.5 text-xs">+ Add Category</button>
-            </form>
-
-            <div class="flex flex-wrap items-center gap-2 border-t border-line/50 pt-3">
-              <select id="ruleCategorySelect" aria-label="Category to manage" class="field flex-1 text-xs font-semibold"></select>
-              <button type="button" id="deleteCategoryBtn" class="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-danger transition-all hover:bg-danger/25">Delete Category</button>
-            </div>
-
-            <div id="categoryRulesList" class="divide-y divide-line/50 rounded-xl border border-line/60 bg-panel/40 px-3"></div>
-
-            <form id="addCategoryRuleForm" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2" novalidate>
-              <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rule label</span><input type="text" id="catRuleLabel" required placeholder="Rule label (e.g. Bonus Penjualan GPS)" class="field text-xs" /></label>
-              <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rule type</span><select id="catRuleType" class="field text-xs">
-                <option value="per_unit">Per Unit (Units × Rate)</option>
-                <option value="percentage">Percentage (% of Amount)</option>
-                <option value="fixed">Fixed Allowance (Auto-added)</option>
-                <option value="insentif_override">Insentif Override</option>
-              </select></label>
-              <label class="block text-xs text-fg-soft"><span class="mb-1 block">Rate (IDR or %)</span><input type="number" id="catRuleRate" required min="0" step="any" value="0" placeholder="Rate (IDR or % e.g. 1)" class="field font-mono text-xs" /></label>
-              <label class="block text-xs text-fg-soft"><span class="mb-1 block">Group (optional)</span><input type="text" id="catRuleCombineGroup" placeholder="Optional group (e.g. Pasang + Cek)" class="field text-xs" /></label>
-              <button type="submit" class="btn btn-ghost sm:col-span-2 !border-brand/40 !text-brand !py-2 text-xs">+ Add Category Rule</button>
-            </form>
-          </section>
-
-          <!-- Worker Management -->
-          <div class="space-y-6">
-            <!-- Add Worker -->
-            <form id="addWorkerForm" class="space-y-4 rounded-2xl border border-line/70 bg-inset/60 p-5 shadow-inner" novalidate>
-              <div class="flex items-center gap-2">
-                <span class="h-2 w-2 rounded-full bg-warn"></span>
-                <h3 class="text-[11px] font-bold uppercase tracking-wider text-warn">Add New Employee</h3>
-              </div>
-              <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <div><label for="newWorkerCategory" class="mb-1 block text-[10px] font-bold uppercase text-muted">Category</label><select id="newWorkerCategory" required class="field text-xs"></select></div>
-                <div><label for="newWorkerName" class="mb-1 block text-[10px] font-bold uppercase text-muted">Full Name</label><input type="text" id="newWorkerName" required placeholder="Employee name" class="field text-xs" /></div>
-              </div>
-              <button type="submit" class="btn btn-warn w-full !py-3 text-xs shadow-md">+ Add to Roster</button>
-            </form>
-
-            <!-- Roster Directory -->
-            <div class="space-y-3.5 rounded-2xl border border-line/70 bg-inset/60 p-5 shadow-inner">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <h3 class="text-[11px] font-bold uppercase tracking-wider text-fg-soft">Roster Directory</h3>
-                <label class="flex items-center gap-2 text-xs text-fg-soft"><input type="checkbox" id="showArchived" class="accent-brand" /> Show archived</label>
-                <select id="rosterCategoryFilter" aria-label="Filter roster by category" class="field !w-auto !py-1.5 !px-3 !text-[11px] !text-warn font-semibold"></select>
-              </div>
-              <div id="rosterListContainer" class="max-h-[28rem] divide-y divide-line/60 overflow-y-auto rounded-xl border border-line/60 bg-panel/40 p-2"></div>
-            </div>
-          </div>
-        </div>
-      </div>
+      <p class="sr-only" id="rosterResults" role="status"></p>
+      <div id="rosterListContainer"></div>
     </section>
   </main>
 
