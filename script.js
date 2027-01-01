@@ -234,7 +234,60 @@ const workerTypeSelect = $('workerType'); const workerSelect = $('workerName');
 const regularFields = createMetricFields($('dynamicInputs'), '', rupiah);
 const lombokFields = createMetricFields($('lombokDynamicInputs'), 'lombok_', rupiah);
 
+const lastSubmissionKey = `lastPayrollSubmission:${state.uid}`;
+const lastSubmission = $('lastSubmission');
+lastSubmission.textContent = 'No submissions yet in this tab.';
+try {
+  lastSubmission.textContent = sessionStorage.getItem(lastSubmissionKey) || lastSubmission.textContent;
+} catch { /* Storage may be disabled. */ }
+
+let checkVersion = 0;
+let savingPayroll = false;
+let selectionBlocked = false;
+
+function showWorkerStatus(message, blocked, warning = false) {
+  const status = $('workerStatus');
+  status.textContent = message;
+  status.classList.toggle('hidden', !message);
+  status.classList.toggle('text-danger', warning);
+  status.classList.toggle('text-fg-soft', !warning);
+  selectionBlocked = blocked;
+  $('submitPayrollBtn').disabled = savingPayroll || blocked;
+}
+
+async function checkWorkerSubmission(workerName, month) {
+  const version = ++checkVersion;
+  if (!workerName || !validMonth(month)) return showWorkerStatus('', false);
+  showWorkerStatus('Checking submissions…', true);
+  try {
+    const [input, records] = await Promise.all([
+      firestore.getDocFromServer(doc(db, 'payroll_inputs', `${workerName}__${month}`)),
+      state.isOwner ? firestore.getDocsFromServer(query(collection(db, 'payroll_records'),
+        where('workerName', '==', workerName), where('recordMonth', '==', month))) : null
+    ]);
+    if (version !== checkVersion) return;
+    const period = monthShort(month);
+    if (records && !records.empty) {
+      showWorkerStatus(`${workerName} already has a payroll record for ${period}.`, true, true);
+    } else if (input.exists()) {
+      const result = input.data().status === 'pending' ? 'is pending review' : 'was already submitted';
+      showWorkerStatus(`${workerName} · ${period} — input ${result}.`, true, true);
+    } else {
+      showWorkerStatus(state.isOwner ? `No record or input for ${workerName} in ${period}.`
+        : `You have no submission for ${workerName} in ${period}. Only your own submissions are visible.`, false);
+    }
+  } catch (error) {
+    if (version !== checkVersion) return;
+    if (!state.isOwner && error.code === 'permission-denied') {
+      showWorkerStatus('This input is private or unavailable. Ask the owner to check this worker and month.', true, true);
+    } else {
+      showWorkerStatus('Could not check this worker. Submitting will retry the check.', false, true);
+    }
+  }
+}
+
 function renderDynamicInputs() {
+  checkWorkerSubmission(workerSelect.value, $('recordMonth').value);
   const cat = workerTypeSelect.value; const w = workerSelect.value;
   if ($('punctualityBlock')) $('punctualityBlock').classList.remove('hidden');
   regularFields.render(w, $('recordMonth').value, getEffectiveWorkerConfig(state.rosterDocs[cat], w));
@@ -338,6 +391,8 @@ $('payrollForm').addEventListener('submit', async (e) => {
   if (getLombokNames().has(workerName)) { toast('That worker is Lombok-only and cannot be filed from this form.', 'error'); return; }
   if (!state.isOwner && !state.allowedCategories.includes(category)) { toast('You are not authorized to submit for this category.', 'error'); return; }
 
+  if (savingPayroll || selectionBlocked) return;
+  savingPayroll = true;
   const submitBtn = $('submitPayrollBtn'); submitBtn.disabled = true;
   try {
     const metrics = buildMetrics(category, workerName);
@@ -403,6 +458,8 @@ $('payrollForm').addEventListener('submit', async (e) => {
       toast(`Input for ${workerName} (${month}) submitted for review.`, 'success');
     }
 
+    lastSubmission.textContent = `Last submitted in this tab: ${workerName} · ${monthShort(month)}`;
+    try { sessionStorage.setItem(lastSubmissionKey, lastSubmission.textContent); } catch { /* Keep the visible update. */ }
     regularFields.submitted(workerName, month);
     if (workerSelect.value !== workerName || $('recordMonth').value !== month) return;
     $('payrollForm').reset(); $('recordMonth').value = month;
@@ -415,7 +472,10 @@ $('payrollForm').addEventListener('submit', async (e) => {
     else if (err?.code === 'permission-denied') toast('Permission denied. Could not save submission.', 'error', 5000);
     else toast(err.message || 'Could not save the record. Please try again.', 'error');
   }
-  finally { submitBtn.disabled = false; }
+  finally {
+    savingPayroll = false;
+    submitBtn.disabled = selectionBlocked;
+  }
 });
 
 if (state.isOwner) {

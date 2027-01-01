@@ -45,6 +45,8 @@ test('mobile owner rejects missing or invalid saved settings and posts explicit 
   await owner.selectOption('#hasKerajinanBonus', 'false');
   const id = worker + '__' + await owner.inputValue('#recordMonth');
   const submit = owner.locator('#submitPayrollBtn');
+  await expect(owner.locator('#workerStatus')).toContainText('No record or input');
+  await expect(submit).toBeEnabled();
   await seed(async db => {
     const wage = doc(db, 'default_wages', worker);
     const record = doc(db, 'payroll_records', id);
@@ -69,6 +71,16 @@ test('mobile owner rejects missing or invalid saved settings and posts explicit 
     await deleteDoc(occupied);
     await submit.press('Enter');
     await expect(owner.locator('#toastHost')).toContainText('submitted successfully');
+    await expect(owner.locator('#lastSubmission')).toContainText(worker);
+    await owner.selectOption('#workerName', worker);
+    await expect(owner.locator('#workerStatus')).toContainText('already has a payroll record');
+    await expect(submit).toBeDisabled();
+    await owner.locator('#recordMonth').evaluate(input => {
+      input.value = input.value === '2031-01' ? '2031-02' : '2031-01';
+      input.dispatchEvent(new Event('change'));
+    });
+    await expect(owner.locator('#workerStatus')).toContainText('No record or input');
+    await expect(submit).toBeEnabled();
     const posted = (await getDocFromServer(record)).data();
     expect(posted).toMatchObject(zeroWages);
     expect(calculateTotalWage(posted)).toBe(0);
@@ -90,6 +102,10 @@ test('admin can send office loan input without seeing owner wage setup errors', 
   await expect(admin.locator('#toastHost')).toContainText('submitted for review');
   await expect(admin.locator('#toastHost')).toContainText(await admin.inputValue('#recordMonth'));
   await expect(admin.locator('#adminInputsList')).toContainText(worker);
+  await expect(admin.locator('#lastSubmission')).toContainText(worker);
+  await admin.selectOption('#workerName', worker);
+  await expect(admin.locator('#workerStatus')).toContainText('pending review');
+  await expect(admin.locator('#submitPayrollBtn')).toBeDisabled();
   const oldRowRemoved = await admin.evaluate(() => {
     const filter = document.querySelector('#adminInputsMonthFilter');
     filter.value = filter.value === '2031-01' ? '2031-02' : '2031-01';
