@@ -206,6 +206,11 @@
           <input type="text" id="editKasbonLama" inputmode="numeric" class="field money-input font-mono" />
           <span class="mt-1 block text-[10px] text-dim">Set to 0 to clear the loan from this payslip entirely.</span>
         </div>
+        <label class="block text-xs text-fg-soft">
+          <input type="checkbox" id="syncDefaults" autocomplete="off" />
+          Also update defaults for future months
+          <span class="mt-1 block text-[10px] text-dim">Copies base salary, incentive, meal allowance and loan deduction. The loan balance is reconciled separately.</span>
+        </label>
         <div id="editKerajinanWrap">
           <label for="editKerajinanBonus" class="mb-1 block text-[10px] font-bold uppercase tracking-wider text-fg-soft">Bonus Kerajinan</label>
           <select id="editKerajinanBonus" class="field"><option value="true">Eligible (+Rp 300.000)</option><option value="false">Ineligible</option></select>
@@ -225,6 +230,7 @@
     import { validMonth, parseYm, PeriodError } from './payroll-month.js';
     import { collection, doc, getDocs, getDocsFromServer, query, where, getDocFromServer, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
     import { auditWriter, changedFields } from './audit-log.js';
+    import { requireSnapshots } from './payroll-transactions.js';
     import { db, requireRole } from "./firebase-init.js";
     import {
       BONUS_KERAJINAN,
@@ -553,6 +559,7 @@
       }
     }
 
+    let originalLoan;
     const editModal = $('editModal'), editForm = $('editForm'), kerajinanWrap = $('editKerajinanWrap');
     function openModal() { editModal?.classList.remove('hidden'); editModal?.classList.add('flex'); }
     function closeModal() { editModal?.classList.add('hidden'); editModal?.classList.remove('flex'); }
@@ -571,6 +578,8 @@
         if (!recordSnap?.exists()) return toast('Record unavailable. Reload payroll.', 'error');
         const current = recordSnap.data();
         if (!samePeriod(current)) return toast('Record changed. Reopen it from payroll.', 'error');
+        originalLoan = { kasbonLama: current.kasbonLama, potonganKasbon: current.potonganKasbon };
+        $('syncDefaults').checked = false;
         data = { ...data, ...current, id: data.id };
         sessionStorage.setItem('selectedWorker', JSON.stringify(data));
       } catch {
@@ -661,6 +670,10 @@
       const newKerajinan = (lombokTarget || targetCfg.excludeKerajinan) ? false : ($('editKerajinanBonus').value === 'true');
 
       const newPotongan = newKasbonLama > 0 ? Math.min(rawPotongan, newKasbonLama) : 0;
+      const defaults = $('syncDefaults').checked ? {
+        defaultGajiPokok: newGajiPokok, insentif: newInsentif, uangMakan: newUangMakan, potonganKasbon: newPotongan
+      } : null;
+      const openedLoan = originalLoan;
       const newMetrics = {};
       targetCfg.rules.forEach((rule) => {
         if (rule.type === 'fixed') {
@@ -710,6 +723,9 @@
           if (!samePeriod(oldRec)) {
             throw new PeriodError('Record changed. Reload the payslip before editing.');
           }
+          if (changedFields(oldRec, openedLoan).length) {
+            throw new LoanReconciliationError('Kasbon changed in another session. Close and reopen Edit before saving.');
+          }
           const oldKasbonLama = Number(oldRec.kasbonLama) || 0;
           const oldPotongan = Number(oldRec.potonganKasbon) || 0;
           const oldSisa = remainingLoan(oldKasbonLama, oldPotongan);
@@ -757,19 +773,34 @@
 
           const moving = targetRef.id !== oldRecordRef.id;
           if (payrollLocked(oldRec)) throw new Error('Linked payroll history is locked.');
-          if (!moving && !changedFields(oldRec, updatedFields).length) return;
+          const wage = oldWageSnap.data() || {};
+          const patch = {};
+          if (defaults) {
+            if (!oldWageSnap.exists()) throw new LoanReconciliationError('Complete Worker Roster settings before syncing defaults.');
+            const changed = changedFields(wage, defaults);
+            if (changed.length) {
+              const history = await getDocsFromServer(query(collection(db, 'payroll_records'), where('workerName', '==', oldName)));
+              try {
+                requireSnapshots(history.docs.filter(row => row.id !== oldRecordRef.id).map(row => row.data()), () => false, changed);
+              } catch (error) {
+                throw new LoanReconciliationError(error.message);
+              }
+              Object.assign(patch, defaults);
+            }
+          }
           if (sisaDiff !== 0) {
             const currentLama = requireLoanBalance(oldWageSnap.exists() ? oldWageSnap.data() : undefined);
             const adjusted = currentLama + sisaDiff;
             if (adjusted < 0) {
               throw new LoanReconciliationError('This edit would make the loan balance negative. Reconcile the balance before retrying.');
             }
-            transaction.update(oldWageRef, {
-              workerName: newWorkerName,
-              kasbonLama: adjusted,
-              updatedAt: serverTimestamp()
-            });
+            patch.kasbonLama = adjusted;
           }
+          if (Object.keys(patch).length) {
+            if (defaults) audit(transaction, 'employee.edit', 'default_wages', oldName, wage, patch);
+            transaction.update(oldWageRef, { ...patch, updatedAt: serverTimestamp() });
+          }
+          if (!moving && !changedFields(oldRec, updatedFields).length) return;
           audit(transaction, moving ? 'payroll.move' : 'payroll.edit', 'payroll_records', targetRef.id, oldRec, updatedFields);
           if (moving) {
             audit(transaction, 'payroll.delete', 'payroll_records', oldRecordRef.id);

@@ -738,3 +738,126 @@ test('archive and reactivate update owner, admin and Lombok entry without hiding
   });
   expect(errors).toEqual([]);
 });
+
+test('payslip saves reconcile only the delta and sync four defaults only on request', async t => {
+  const { page, row, read, setWage, seed, payroll } = await loanCase(t);
+  const initial = { ...zeroWages, kasbonLama: payroll.kasbonLama - 1, potonganKasbon: 1 };
+  await setWage(initial);
+  await row.locator('.view-btn').click();
+  const edit = async (fields, sync = false) => {
+    await page.click('#editRecordBtn');
+    const checkbox = page.getByRole('checkbox', { name: /Also update defaults for future months/ });
+    await expect(checkbox).not.toBeChecked();
+    if (sync) await checkbox.check();
+    for (const [key, value] of Object.entries(fields)) await page.fill('#edit' + key, String(value));
+    await page.click('#editForm button[type=submit]');
+    await expect(page.locator('#editModal')).toBeHidden();
+    return read();
+  };
+  const first = await edit({ GajiPokok: 7, Insentif: 4, UangMakan: 3, KasbonKantor: 2 });
+  expect(first.wage).toEqual(initial);
+  expect(first.record).toMatchObject({ defaultGajiPokok: 7, insentif: 4, uangMakan: 3, kasbonKantor: 2 });
+  expect(await edit({})).toEqual(first);
+  expect((await edit({ PotonganKasbon: 2 })).wage).toMatchObject({ ...initial, kasbonLama: initial.kasbonLama - 1 });
+  const restored = await edit({ PotonganKasbon: 1 });
+  expect(restored.wage).toMatchObject(initial);
+  const synced = await edit({}, true);
+  expect(synced.wage).toMatchObject({ ...initial, defaultGajiPokok: 7, insentif: 4, uangMakan: 3 });
+  expect(synced.audits).toBe(restored.audits + 1);
+  const changed = await edit({ PotonganKasbon: 2 }, true);
+  expect(changed.wage).toMatchObject({ potonganKasbon: 2, kasbonLama: initial.kasbonLama - 1 });
+  await seed(async db => {
+    const events = (await getDocs(collection(db, 'audit_logs'))).docs.map(row => row.data());
+    expect(events.some(e => e.action === 'employee.edit' && e.changedFields.includes('potonganKasbon'))).toBe(true);
+  });
+  expect(await edit({})).toEqual(changed);
+});
+
+test('stale salary form cannot overwrite a newer opening or deduction', async t => {
+  const { page, row, seed, id, read, payroll, setWage } = await loanCase(t);
+  await setWage({ ...zeroWages, kasbonLama: payroll.kasbonLama - 1 });
+  await row.locator('.view-btn').click();
+  await page.click('#editRecordBtn');
+  await page.fill('#editGajiPokok', '8');
+  for (const field of ['kasbonLama', 'potonganKasbon']) {
+    await seed(db => setDoc(doc(db, 'payroll_records', id), { ...payroll, [field]: payroll[field] + 1 }));
+    const newer = await read();
+    await page.click('#editForm button[type=submit]');
+    const error = page.locator('#toastHost .toast-error').last();
+    await expect(error).toContainText('Kasbon changed in another session');
+    expect(await read()).toEqual(newer);
+    await error.evaluate(el => el.remove());
+  }
+});
+
+test('owner carries forward two periods, warns on drift and preserves a confirmed adjustment', async t => {
+  const { page, payroll, remove, row, read, setWage, seed } = await loanCase(t);
+  const unit = 10 ** 6;
+  const prior = new Date(payroll.recordMonth + '-01T00:00:00Z');
+  prior.setUTCMonth(prior.getUTCMonth() - 1);
+  const recordMonth = prior.toISOString().slice(0, 7);
+  await setWage({ ...zeroWages, kasbonLama: 19 * unit - 1, potonganKasbon: 2 * unit });
+  await remove();
+  await expect(row).toHaveCount(0);
+  await seed(db => setDoc(doc(db, 'payroll_records', randomUUID()), {
+    ...payroll, recordMonth, kasbonLama: 20 * unit, potonganKasbon: unit
+  }));
+  // Neither an older nor a future record should determine the opening balance.
+  for (const offset of [-2, 1]) {
+    const other = new Date(payroll.recordMonth + '-01T00:00:00Z');
+    other.setUTCMonth(other.getUTCMonth() + offset);
+    await seed(db => setDoc(doc(db, 'payroll_records', randomUUID()), {
+      ...payroll, recordMonth: other.toISOString().slice(0, 7)
+    }));
+  }
+  const enter = async () => {
+    await page.evaluate(() => { location.hash = 'enter'; });
+    await page.selectOption('#workerType', payroll.workerType);
+    await page.selectOption('#workerName', payroll.workerName);
+    await page.selectOption('#hasKerajinanBonus', 'false');
+  };
+  await enter();
+  const warnings = [];
+  const review = async dialog => {
+    warnings.push(dialog.message());
+    if (warnings.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  };
+  page.on('dialog', review);
+  await page.click('#submitPayrollBtn');
+  await expect(page.locator('#toastHost')).toContainText('submitted successfully');
+  expect(warnings).toEqual([]);
+  expect((await read()).wage.kasbonLama).toBe(17 * unit);
+  page.off('dialog', review);
+  await page.evaluate(() => { location.hash = 'table'; });
+  await remove();
+  await expect(row).toHaveCount(0);
+  expect((await read()).wage.kasbonLama).toBe(19 * unit);
+  await setWage({ ...zeroWages, kasbonLama: 18 * unit, potonganKasbon: 2 * unit });
+  await enter();
+  page.on('dialog', review);
+  await page.click('#submitPayrollBtn');
+  await expect.poll(() => warnings.length).toBe(1);
+  const money = value => 'Rp ' + (value * unit).toLocaleString('en-US');
+  for (const amount of [money(19), money(18), '−' + money(1)]) expect(warnings[0]).toContain(amount);
+  expect((await read()).record).toBeUndefined();
+  await page.click('#submitPayrollBtn');
+  await expect.poll(async () => (await read()).wage.kasbonLama).toBe(16 * unit);
+  expect(warnings).toHaveLength(2);
+});
+
+test('sync refuses to change an earlier payslip that still depends on defaults', async t => {
+  const { page, row, setWage, seed, payroll, read } = await loanCase(t);
+  await setWage({ ...zeroWages, kasbonLama: payroll.kasbonLama - 1 });
+  const legacy = { ...payroll, recordMonth: '2001-01' };
+  delete legacy.insentif;
+  await seed(db => setDoc(doc(db, 'payroll_records', randomUUID()), legacy));
+  const before = await read();
+  await row.locator('.view-btn').click();
+  await page.click('#editRecordBtn');
+  await page.fill('#editInsentif', '5');
+  await page.check('#syncDefaults');
+  await page.click('#editForm button[type=submit]');
+  await expect(page.locator('#toastHost')).toContainText('Legacy payroll needs');
+  expect(await read()).toEqual(before);
+});

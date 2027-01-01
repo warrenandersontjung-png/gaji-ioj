@@ -9,7 +9,7 @@ import { loadExportLibrary } from './export-libraries.js';
 
 import {
   collection, doc, runTransaction,
-  query, where, getDocs, onSnapshot, serverTimestamp
+  query, where, onSnapshot, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import * as firestore from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 import { requireWages, hasCompleteWages, wageKeys, payrollStore, editValues, trustedPayroll } from './payroll-transactions.js';
@@ -23,7 +23,7 @@ import {
   getRecordWorkerConfig, recordSettings, payrollLocked, requireLoanBalance, LoanReconciliationError,
   isLombokWorker,
   isKerajinanEligible,
-  formatMoney, parseMoney, rupiah, remainingLoan, payslipPayload,
+  formatMoney, parseMoney, rupiah, resolveLoan, remainingLoan, payslipPayload,
   calculateRuleBreakdown
 } from "./payroll-utils.js";
 
@@ -294,6 +294,43 @@ function buildMetrics(category, workerName, prefix = '') {
   return metrics;
 }
 
+// Confirm outside the retryable transaction, then check the reviewed values again inside it.
+async function reviewOpening(workerName, month) {
+  const history = await firestore.getDocsFromServer(query(collection(db, 'payroll_records'),
+    where('workerName', '==', workerName)));
+  let prior;
+  for (const row of history.docs) {
+    const period = row.data().recordMonth;
+    if (period === month) throw Object.assign(new Error(), { code: 'duplicate-record' });
+    if (validMonth(period) && period < month && (!prior || period > prior.data().recordMonth)) prior = row;
+  }
+  if (!prior) return async () => {};
+
+  const wage = requireWages((await firestore.getDocFromServer(doc(db, 'default_wages', workerName))).data());
+  const opening = wage.kasbonLama;
+  const previous = prior.data();
+  const closing = record => {
+    const amounts = recordSettings(record);
+    if (![record.kasbonLama ?? amounts.kasbonLama, record.potonganKasbon ?? amounts.potonganKasbon]
+      .every(value => Number.isSafeInteger(value) && value >= 0)) return null;
+    return resolveLoan(record).sisaKasbon;
+  };
+  const balance = closing(previous);
+  if (balance !== opening) {
+    const detail = balance === null ? 'Closing balance unavailable. Check the prior payslip.' :
+      'Closing balance: ' + rupiah(balance) + '\nDifference: ' + (opening > balance ? '+' : '−') + rupiah(Math.abs(opening - balance));
+    if (!confirm('Kasbon warning for ' + workerName + ' (' + previous.recordMonth + ')\n' + detail +
+      '\nWorker Roster: ' + rupiah(opening) + '\nContinue with this adjustment?')) return null;
+  }
+  return async (tx, current) => {
+    const latest = (await tx.get(prior.ref)).data();
+    if (current.kasbonLama !== opening || latest?.workerName !== workerName ||
+        latest.recordMonth !== previous.recordMonth || closing(latest) !== balance) {
+      throw new Error('Kasbon changed during review. Submit again to check the latest balance.');
+    }
+  };
+}
+
 $('payrollForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const workerName = workerSelect.value, category = workerTypeSelect.value, month = $('recordMonth').value;
@@ -308,8 +345,8 @@ $('payrollForm').addEventListener('submit', async (e) => {
     const kasbonKantor = parseMoney($('kasbonKantorInput').value);
 
     if (state.isOwner) {
-      const dupSnap = await getDocs(query(collection(db, 'payroll_records'), where('workerName', '==', workerName), where('recordMonth', '==', month)));
-      if (!dupSnap.empty) { toast(`A record for "${workerName}" already exists for ${month}.`, 'error', 5000); return; }
+      const verifyOpening = await reviewOpening(workerName, month);
+      if (!verifyOpening) return;
 
       const recordId = `${workerName}__${month}`;
       await runTransaction(db, async (transaction) => {
@@ -337,6 +374,7 @@ $('payrollForm').addEventListener('submit', async (e) => {
         }
 
         const cfg = requireWages(wageSnap.data());
+        await verifyOpening(transaction, cfg);
         const kasbonLama = cfg.kasbonLama || 0, setting = cfg.potonganKasbon || 0;
         const potongan = kasbonLama > 0 && setting > 0 ? Math.min(setting, kasbonLama) : 0;
         const sisaKasbon = remainingLoan(kasbonLama, potongan);
@@ -398,9 +436,9 @@ if (state.isOwner) {
       potonganKasbon: parseMoney($('lombokPotonganKasbonInput').value)
     };
     const enteredKasbonKantor = parseMoney($('lombokKasbonKantorInput').value);
-    const dupSnap = await getDocs(query(collection(db, 'payroll_records'), where('workerName', '==', workerName), where('recordMonth', '==', month)));
-    if (!dupSnap.empty) { toast('Payroll already exists for this month.', 'error'); return; }
-    await store.submitLombok({ workerName, month, category, metrics, original, draft,
+    const verifyOpening = await reviewOpening(workerName, month);
+    if (!verifyOpening) return;
+    await store.submitLombok({ verifyOpening, workerName, month, category, metrics, original, draft,
       enteredKasbonKantor, submittedBy: state.user || 'Owner' });
 
     if (historyResult) selectMonth(activeMonth);
