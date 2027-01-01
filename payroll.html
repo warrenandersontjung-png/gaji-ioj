@@ -98,7 +98,7 @@
             <div class="grid grid-cols-1 gap-5 md:grid-cols-3">
               <div><label for="recordMonth" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Payroll Month Period</label><input type="month" id="recordMonth" required class="field font-mono" /></div>
               <div><label for="workerType" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Worker Category</label><select id="workerType" class="field"></select></div>
-              <div><label for="workerName" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Worker Name</label><select id="workerName" aria-describedby="workerStatus" required class="field"><option value="" disabled selected>Select Worker</option></select></div>
+              <div><label for="workerName" class="mb-2 block text-[11px] font-bold uppercase tracking-wider text-fg-soft">Worker Name</label><select id="workerName" aria-describedby="workerListHint workerStatus" required class="field"><option value="" disabled selected>Select Worker</option></select><span id="workerListHint" class="mt-2 block text-xs text-fg-soft hidden"></span></div>
             </div>
             <p id="workerStatus" role="status" class="hidden text-sm"></p>
             <div id="punctualityBlock" class="grid grid-cols-1 gap-5 rounded-2xl border border-line/70 bg-inset/60 p-5 md:grid-cols-2 shadow-inner">

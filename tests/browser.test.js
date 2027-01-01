@@ -72,6 +72,8 @@ test('mobile owner rejects missing or invalid saved settings and posts explicit 
     await submit.press('Enter');
     await expect(owner.locator('#toastHost')).toContainText('submitted successfully');
     await expect(owner.locator('#lastSubmission')).toContainText(worker);
+    const option = owner.locator('#workerName option').filter({ hasText: worker });
+    await expect(option).toHaveText(worker + ' — Submitted');
     await owner.selectOption('#workerName', worker);
     await expect(owner.locator('#workerStatus')).toContainText('already has a payroll record');
     await expect(submit).toBeDisabled();
@@ -81,6 +83,7 @@ test('mobile owner rejects missing or invalid saved settings and posts explicit 
     });
     await expect(owner.locator('#workerStatus')).toContainText('No record or input');
     await expect(submit).toBeEnabled();
+    await expect(option).toHaveText(worker);
     const posted = (await getDocFromServer(record)).data();
     expect(posted).toMatchObject(zeroWages);
     expect(calculateTotalWage(posted)).toBe(0);
@@ -103,6 +106,7 @@ test('admin can send office loan input without seeing owner wage setup errors', 
   await expect(admin.locator('#toastHost')).toContainText(await admin.inputValue('#recordMonth'));
   await expect(admin.locator('#adminInputsList')).toContainText(worker);
   await expect(admin.locator('#lastSubmission')).toContainText(worker);
+  await expect(admin.locator('#workerName option').filter({ hasText: worker })).toHaveText(worker + ' — Pending review');
   await admin.selectOption('#workerName', worker);
   await expect(admin.locator('#workerStatus')).toContainText('pending review');
   await expect(admin.locator('#submitPayrollBtn')).toBeDisabled();

@@ -287,6 +287,7 @@ async function checkWorkerSubmission(workerName, month) {
 }
 
 function renderDynamicInputs() {
+  watchSubmissionList();
   checkWorkerSubmission(workerSelect.value, $('recordMonth').value);
   const cat = workerTypeSelect.value; const w = workerSelect.value;
   if ($('punctualityBlock')) $('punctualityBlock').classList.remove('hidden');
@@ -301,6 +302,64 @@ function renderLombokDynamicInputs() {
   lombokFields.render(w, $('lombokRecordMonth').value, getEffectiveWorkerConfig(state.rosterDocs[cat], w));
 }
 
+let submissionList;
+
+function stopSubmissionList() {
+  submissionList?.stops.forEach(stop => stop());
+  submissionList = null;
+}
+
+function labelWorkerOptions() {
+  const list = submissionList;
+  const hint = $('workerListHint');
+  hint.textContent = !list ? 'Choose a valid payroll month.'
+    : list.failed ? 'Submission labels unavailable. Select a worker to check.'
+    : !list.inputs || !list.records ? 'Checking monthly submissions…'
+    : state.isOwner ? '' : 'Labels show only your own submissions.';
+  hint.classList.toggle('hidden', !hint.textContent);
+  for (const option of workerSelect.options) {
+    const name = option.value;
+    if (!name) continue;
+    const status = list?.records?.has(name) ? 'Submitted' : list?.inputs?.get(name);
+    const label = status ? name + ' — ' + status : name;
+    if (option.textContent !== label) option.textContent = label;
+  }
+}
+
+function watchSubmissionList() {
+  const month = $('recordMonth').value;
+  if (submissionList?.month === month) return;
+  stopSubmissionList();
+  if (!validMonth(month)) return labelWorkerOptions();
+  const list = { month, stops: [], records: state.isOwner ? null : new Set() };
+  submissionList = list;
+  labelWorkerOptions();
+  function watch(source, apply) {
+    list.stops.push(onSnapshot(source, snap => {
+      if (submissionList !== list) return;
+      apply(snap.docs);
+      labelWorkerOptions();
+    }, () => {
+      if (submissionList !== list) return;
+      list.failed = true;
+      labelWorkerOptions();
+    }));
+  }
+  const period = where('recordMonth', '==', month);
+  const scope = state.isOwner ? [] : [where('submittedByUid', '==', state.uid)];
+  watch(query(collection(db, 'payroll_inputs'), period, ...scope), docs => {
+    list.inputs = new Map(docs.map(row => {
+      const input = row.data();
+      return [input.workerName, input.status === 'pending' ? 'Pending review' : 'Submitted'];
+    }));
+  });
+  if (state.isOwner) {
+    watch(query(collection(db, 'payroll_records'), period), docs => {
+      list.records = new Set(docs.map(row => row.data().workerName));
+    });
+  }
+}
+
 function updateWorkerOptions() {
   const cat = workerTypeSelect.value;
   const allowed = getAvailableCategories();
@@ -309,6 +368,7 @@ function updateWorkerOptions() {
   const workers = (cat && allowed.includes(cat) ? (state.roster[cat] || []) : []).filter((name) => !isArchived(cat, name) && !lombokNames.has(name));
   workerSelect.replaceChildren(new Option('Select Worker', '', true, true)); workerSelect.firstElementChild.disabled = true;
   workers.forEach((name) => workerSelect.appendChild(new Option(name, name)));
+  labelWorkerOptions();
   if (prev && workers.includes(prev)) workerSelect.value = prev;
   else if (prev && isArchived(cat, prev)) {
     $('kasbonKantorInput').value = '0';
@@ -2249,6 +2309,7 @@ if (state.isOwner) {
   on($('overviewMonthFilter'), 'change', event => selectMonth(event.target.value));
 }
 window.addEventListener('pagehide', () => {
+  stopSubmissionList();
   months.stop();
   historyRequest?.abort();
   unsubAdminInputs?.();
@@ -2256,6 +2317,7 @@ window.addEventListener('pagehide', () => {
 });
 window.addEventListener('pageshow', event => {
   if (!event.persisted) return;
+  watchSubmissionList();
   settingsError = false;
   rosterReady = false;
   payrollWagesLoaded = false;
